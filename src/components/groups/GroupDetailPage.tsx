@@ -131,6 +131,15 @@ export const GroupDetailPage: React.FC = () => {
       return;
     }
     setBundle(loaded);
+    setSelectedDetail((prev) => {
+      if (!prev) return null;
+      if (prev.kind === 'expense') {
+        const updatedExp = loaded.expenses.find((e) => e.id === prev.expense.id);
+        return updatedExp ? { kind: 'expense', expense: updatedExp } : null;
+      }
+      const updatedSet = loaded.settlements.find((s) => s.id === prev.settlement.id);
+      return updatedSet ? { kind: 'settlement', settlement: updatedSet } : null;
+    });
     setLoading(false);
   }, [groupId, isDemo, navigate]);
 
@@ -143,7 +152,12 @@ export const GroupDetailPage: React.FC = () => {
 
     async function initGroup() {
       if (!groupId) return;
-      setLoading(true);
+      setBundle((prev) => {
+        if (!prev || prev.group.id !== groupId) {
+          setLoading(true);
+        }
+        return prev;
+      });
       try {
         const generated = await syncDueRecurringExpenses(groupId, isDemo);
         if (mounted && generated > 0) {
@@ -167,7 +181,8 @@ export const GroupDetailPage: React.FC = () => {
       mounted = false;
       unsubscribe();
     };
-  }, [groupId, isDemo, loadBundle, formatText, t.recurring.generatedToast, showToast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupId, isDemo, loadBundle]);
 
   const balances = useMemo(() => {
     if (!bundle) return [];

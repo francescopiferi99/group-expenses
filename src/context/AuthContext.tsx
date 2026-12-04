@@ -86,12 +86,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'TOKEN_REFRESHED') {
+        return;
+      }
       if (session?.user) {
         void fetchOrEnsureProfile(session.user, false).then((loaded) => {
           if (mounted) {
             setIsDemo(false);
-            setProfile(loaded);
+            setProfile((prev) => {
+              if (
+                prev &&
+                prev.id === loaded.id &&
+                prev.full_name === loaded.full_name &&
+                prev.email === loaded.email &&
+                prev.avatar_url === loaded.avatar_url &&
+                prev.preferred_mode === loaded.preferred_mode &&
+                prev.preferred_language === loaded.preferred_language &&
+                prev.preferred_design === loaded.preferred_design
+              ) {
+                return prev;
+              }
+              return loaded;
+            });
             applyProfilePreferences(loaded);
             setLoading(false);
           }

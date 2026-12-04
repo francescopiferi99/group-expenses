@@ -7,6 +7,7 @@ import {
   fetchDashboardGroups,
   joinGroupWithCode,
   previewInviteCode,
+  subscribeToDashboardRealtime,
 } from '../../lib/dataService';
 import type { GroupWithSummary, InviteGroupPreview } from '../../types/models';
 import { formatCurrency, SUPPORTED_CURRENCIES } from '../../utils/currency';
@@ -77,20 +78,34 @@ export const GroupsDashboard: React.FC = () => {
     }
   };
 
-  const loadGroups = useCallback(async () => {
-    if (!profile) return;
-    setLoading(true);
-    try {
-      const list = await fetchDashboardGroups(profile.id, isDemo);
-      setGroups(list);
-    } finally {
-      setLoading(false);
-    }
-  }, [profile, isDemo]);
+  const userId = profile?.id ?? '';
+
+  const loadGroups = useCallback(
+    async (silent = false) => {
+      if (!userId) return;
+      if (!silent) setLoading(true);
+      try {
+        const list = await fetchDashboardGroups(userId, isDemo);
+        setGroups(list);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [userId, isDemo]
+  );
 
   useEffect(() => {
-    void loadGroups();
-  }, [loadGroups]);
+    if (!userId) return;
+    void loadGroups(false);
+
+    const unsubscribe = subscribeToDashboardRealtime(userId, isDemo, () => {
+      void loadGroups(true);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [userId, isDemo, loadGroups]);
 
   // Aggregate summary in dominant currency (defaulting to EUR or first group's currency)
   const overview = useMemo(() => {

@@ -99,6 +99,7 @@ html[data-mode="dark"] {
   html,
   body {
     min-height: 100%;
+    overscroll-behavior-y: none;
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--text-primary);

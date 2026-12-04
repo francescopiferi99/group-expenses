@@ -63,7 +63,7 @@ export const ModalSheet: React.FC<ModalSheetProps> = ({
           </button>
         </div>
 
-        <div className="overflow-y-auto px-5 py-4 pb-safe">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-5 py-4 pb-safe">{children}</div>
       </div>
     </div>
   );

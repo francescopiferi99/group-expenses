@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { isSupabaseConfigured, supabase } from './supabase';
 import type {
   Expense,
   ExpenseCategoryId,
@@ -301,6 +301,65 @@ function writeDemoStore(store: DemoStore): void {
   } catch {
     // ignore
   }
+  emitLocalTabSync();
+}
+
+/* ==========================================================================
+   INSTANT REALTIME SYNC BUS (WEBSOCKET BROADCAST + CROSS-TAB + VISIBILITY)
+   ========================================================================== */
+
+type SyncListener = (groupId?: string) => void;
+const broadcastListeners = new Set<SyncListener>();
+let sharedBroadcastChannel: ReturnType<typeof supabase.channel> | null = null;
+let sharedBroadcastReady = false;
+let localTabChannel: BroadcastChannel | null = null;
+
+if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+  try {
+    localTabChannel = new BroadcastChannel('quota-local-sync');
+    localTabChannel.onmessage = (ev) => {
+      const gid = typeof ev.data?.groupId === 'string' ? ev.data.groupId : undefined;
+      broadcastListeners.forEach((fn) => fn(gid));
+    };
+  } catch {
+    localTabChannel = null;
+  }
+}
+
+function emitLocalTabSync(groupId?: string): void {
+  try {
+    localTabChannel?.postMessage({ groupId, ts: Date.now() });
+  } catch {
+    // ignore
+  }
+}
+
+function ensureSharedBroadcastChannel() {
+  if (!isSupabaseConfigured || sharedBroadcastChannel) return;
+  sharedBroadcastChannel = supabase
+    .channel('quota-live-sync', {
+      config: { broadcast: { self: false } },
+    })
+    .on('broadcast', { event: 'data-changed' }, ({ payload }) => {
+      const gid = typeof payload?.groupId === 'string' ? payload.groupId : undefined;
+      broadcastListeners.forEach((fn) => fn(gid));
+    })
+    .subscribe((status) => {
+      sharedBroadcastReady = status === 'SUBSCRIBED';
+    });
+}
+
+function emitRealtimeSync(groupId?: string): void {
+  emitLocalTabSync(groupId);
+  if (!isSupabaseConfigured) return;
+  ensureSharedBroadcastChannel();
+  if (sharedBroadcastChannel && sharedBroadcastReady) {
+    void sharedBroadcastChannel.send({
+      type: 'broadcast',
+      event: 'data-changed',
+      payload: { groupId, ts: Date.now() },
+    });
+  }
 }
 
 /* ==========================================================================
@@ -572,7 +631,9 @@ export async function createNewGroup(
     throw new Error(error?.message ?? 'Failed to create group');
   }
 
-  return data as Group;
+  const created = data as Group;
+  emitRealtimeSync(created.id);
+  return created;
 }
 
 export async function previewInviteCode(
@@ -653,7 +714,9 @@ export async function joinGroupWithCode(
     throw new Error(error?.message ?? 'Invalid invite code');
   }
 
-  return String(data);
+  const joinedId = String(data);
+  emitRealtimeSync(joinedId);
+  return joinedId;
 }
 
 /**
@@ -1002,6 +1065,7 @@ export async function updateGroupDetails(
   if (error || !data) {
     throw new Error(error?.message ?? 'Failed to update group');
   }
+  emitRealtimeSync(params.groupId);
   return data as Group;
 }
 
@@ -1030,6 +1094,7 @@ export async function regenerateGroupInviteCode(
   if (error || !data) {
     throw new Error(error?.message ?? 'Failed to regenerate invite code');
   }
+  emitRealtimeSync(groupId);
   return String(data.invite_code);
 }
 
@@ -1047,6 +1112,7 @@ export async function deleteGroupRecord(groupId: string, isDemo: boolean): Promi
 
   const { error } = await supabase.from('groups').delete().eq('id', groupId);
   if (error) throw new Error(error.message);
+  emitRealtimeSync(groupId);
 }
 
 export async function leaveOrRemoveGroupMember(
@@ -1089,6 +1155,7 @@ export async function leaveOrRemoveGroupMember(
   });
 
   if (!rpcError) {
+    emitRealtimeSync(groupId);
     return;
   }
 
@@ -1121,6 +1188,7 @@ export async function leaveOrRemoveGroupMember(
     .eq('user_id', targetUserId);
 
   if (delErr) throw new Error(delErr.message);
+  emitRealtimeSync(groupId);
 }
 
 export async function saveExpenseRecord(
@@ -1250,6 +1318,7 @@ export async function saveExpenseRecord(
       }))
     );
     if (splitErr) throw new Error(splitErr.message);
+    emitRealtimeSync(payload.groupId);
     return;
   }
 
@@ -1333,6 +1402,7 @@ export async function saveExpenseRecord(
   );
 
   if (splitsErr) throw new Error(splitsErr.message);
+  emitRealtimeSync(payload.groupId);
 }
 
 export async function deleteExpenseRecord(expenseId: string, isDemo: boolean): Promise<void> {
@@ -1345,6 +1415,7 @@ export async function deleteExpenseRecord(expenseId: string, isDemo: boolean): P
 
   const { error } = await supabase.from('expenses').delete().eq('id', expenseId);
   if (error) throw new Error(error.message);
+  emitRealtimeSync();
 }
 
 export async function createSettlementRecord(
@@ -1396,6 +1467,7 @@ export async function createSettlementRecord(
   });
 
   if (error) throw new Error(error.message);
+  emitRealtimeSync(params.groupId);
 }
 
 export async function updateSettlementRecord(
@@ -1448,6 +1520,7 @@ export async function updateSettlementRecord(
     .eq('id', params.id);
 
   if (error) throw new Error(error.message);
+  emitRealtimeSync();
 }
 
 export async function deleteSettlementRecord(settlementId: string, isDemo: boolean): Promise<void> {
@@ -1460,6 +1533,7 @@ export async function deleteSettlementRecord(settlementId: string, isDemo: boole
 
   const { error } = await supabase.from('settlements').delete().eq('id', settlementId);
   if (error) throw new Error(error.message);
+  emitRealtimeSync();
 }
 
 export async function saveRecurringRuleRecord(
@@ -1556,6 +1630,7 @@ export async function saveRecurringRuleRecord(
       .eq('id', payload.id);
 
     if (error) throw new Error(error.message);
+    emitRealtimeSync(payload.groupId);
     return;
   }
 
@@ -1582,6 +1657,7 @@ export async function saveRecurringRuleRecord(
 
   if (error) throw new Error(error.message);
   await syncDueRecurringExpenses(payload.groupId, false);
+  emitRealtimeSync(payload.groupId);
 }
 
 export async function toggleRecurringRule(
@@ -1603,6 +1679,7 @@ export async function toggleRecurringRule(
     .update({ is_active: isActive })
     .eq('id', recurringId);
   if (error) throw new Error(error.message);
+  emitRealtimeSync();
 }
 
 export async function deleteRecurringRule(recurringId: string, isDemo: boolean): Promise<void> {
@@ -1615,6 +1692,7 @@ export async function deleteRecurringRule(recurringId: string, isDemo: boolean):
 
   const { error } = await supabase.from('recurring_expenses').delete().eq('id', recurringId);
   if (error) throw new Error(error.message);
+  emitRealtimeSync();
 }
 
 export interface SplitwiseBatchImportParams {
@@ -1875,6 +1953,7 @@ export async function importSplitwiseBatch(
     onProgress?.(completedOps, totalOps);
   }
 
+  emitRealtimeSync(groupId);
   return {
     groupId,
     importedExpenses: expenses.length,
@@ -1887,35 +1966,81 @@ export function subscribeToGroupRealtime(
   isDemo: boolean,
   onSyncNeeded: () => void
 ): () => void {
-  if (isDemo) {
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleSync = (withTrailingSettle = false) => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      onSyncNeeded();
+    }, 100);
+
+    if (withTrailingSettle) {
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        onSyncNeeded();
+      }, 650);
+    }
+  };
+
+  const onBroadcast: SyncListener = (changedGroupId) => {
+    if (!changedGroupId || changedGroupId === groupId) {
+      scheduleSync(false);
+    }
+  };
+  broadcastListeners.add(onBroadcast);
+
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      scheduleSync(false);
+    }
+  };
+  const onFocusOrOnline = () => scheduleSync(false);
+
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('focus', onFocusOrOnline);
+  window.addEventListener('online', onFocusOrOnline);
+
+  if (isDemo || !isSupabaseConfigured) {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === DEMO_STORE_KEY) onSyncNeeded();
+      if (e.key === DEMO_STORE_KEY) scheduleSync(false);
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      if (settleTimer) clearTimeout(settleTimer);
+      broadcastListeners.delete(onBroadcast);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
+      window.removeEventListener('storage', onStorage);
+    };
   }
 
+  ensureSharedBroadcastChannel();
+
+  let hasSubscribedOnce = false;
   const channel = supabase
-    .channel(`equisplit-group-${groupId}`)
+    .channel(`equisplit-group-${groupId}-${Math.random().toString(36).slice(2, 7)}`)
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'groups', filter: `id=eq.${groupId}` },
-      () => onSyncNeeded()
+      () => scheduleSync(false)
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'expenses', filter: `group_id=eq.${groupId}` },
-      () => onSyncNeeded()
+      () => scheduleSync(true)
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'expense_splits' },
-      () => onSyncNeeded()
+      () => scheduleSync(false)
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'settlements', filter: `group_id=eq.${groupId}` },
-      () => onSyncNeeded()
+      () => scheduleSync(false)
     )
     .on(
       'postgres_changes',
@@ -1925,16 +2050,136 @@ export function subscribeToGroupRealtime(
         table: 'recurring_expenses',
         filter: `group_id=eq.${groupId}`,
       },
-      () => onSyncNeeded()
+      () => scheduleSync(false)
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'group_members', filter: `group_id=eq.${groupId}` },
-      () => onSyncNeeded()
+      () => scheduleSync(false)
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        if (hasSubscribedOnce) {
+          scheduleSync(false);
+        }
+        hasSubscribedOnce = true;
+      }
+    });
+
+  // Gentle safety heartbeat while visible & online (covers silently dropped carrier WebSocket frames)
+  const pollInterval = setInterval(() => {
+    if (document.visibilityState === 'visible' && navigator.onLine) {
+      onSyncNeeded();
+    }
+  }, 15000);
 
   return () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (settleTimer) clearTimeout(settleTimer);
+    clearInterval(pollInterval);
+    broadcastListeners.delete(onBroadcast);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('focus', onFocusOrOnline);
+    window.removeEventListener('online', onFocusOrOnline);
+    void supabase.removeChannel(channel);
+  };
+}
+
+export function subscribeToDashboardRealtime(
+  userId: string,
+  isDemo: boolean,
+  onSyncNeeded: () => void
+): () => void {
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleSync = (withTrailingSettle = false) => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      onSyncNeeded();
+    }, 120);
+
+    if (withTrailingSettle) {
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        onSyncNeeded();
+      }, 650);
+    }
+  };
+
+  const onBroadcast: SyncListener = () => scheduleSync(false);
+  broadcastListeners.add(onBroadcast);
+
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      scheduleSync(false);
+    }
+  };
+  const onFocusOrOnline = () => scheduleSync(false);
+
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('focus', onFocusOrOnline);
+  window.addEventListener('online', onFocusOrOnline);
+
+  if (isDemo || !isSupabaseConfigured) {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DEMO_STORE_KEY) scheduleSync(false);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      if (settleTimer) clearTimeout(settleTimer);
+      broadcastListeners.delete(onBroadcast);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
+      window.removeEventListener('storage', onStorage);
+    };
+  }
+
+  ensureSharedBroadcastChannel();
+
+  let hasSubscribedOnce = false;
+  const channel = supabase
+    .channel(`equisplit-dashboard-${userId}-${Math.random().toString(36).slice(2, 7)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'groups' }, () =>
+      scheduleSync(false)
+    )
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, () =>
+      scheduleSync(false)
+    )
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, () =>
+      scheduleSync(true)
+    )
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'expense_splits' }, () =>
+      scheduleSync(false)
+    )
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'settlements' }, () =>
+      scheduleSync(false)
+    )
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        if (hasSubscribedOnce) {
+          scheduleSync(false);
+        }
+        hasSubscribedOnce = true;
+      }
+    });
+
+  const pollInterval = setInterval(() => {
+    if (document.visibilityState === 'visible' && navigator.onLine) {
+      onSyncNeeded();
+    }
+  }, 15000);
+
+  return () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (settleTimer) clearTimeout(settleTimer);
+    clearInterval(pollInterval);
+    broadcastListeners.delete(onBroadcast);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('focus', onFocusOrOnline);
+    window.removeEventListener('online', onFocusOrOnline);
     void supabase.removeChannel(channel);
   };
 }
