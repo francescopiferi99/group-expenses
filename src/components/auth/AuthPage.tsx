@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
-import { GoogleColorIcon } from '../../icons/Icons';
+import { BrandMarkIcon, GoogleColorIcon } from '../../icons/Icons';
 
 export const AuthPage: React.FC = () => {
   const {
@@ -60,18 +60,9 @@ export const AuthPage: React.FC = () => {
       <div className="w-full max-w-[360px] space-y-6">
         {/* Minimal Brand Header */}
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-2">
-            <span className="w-6 h-6 rounded-[6px] bg-primary text-primary-fg flex items-center justify-center">
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M3 5.2h10M3 10.8h6.5"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            <span className="text-sm font-semibold tracking-[-0.02em] text-fg">
+          <div className="inline-flex items-center gap-2.5">
+            <BrandMarkIcon size={28} />
+            <span className="text-[15px] font-semibold tracking-[-0.02em] text-fg">
               {t.appName}
             </span>
           </div>

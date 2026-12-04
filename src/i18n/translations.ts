@@ -1,6 +1,6 @@
 export const translations = {
   en: {
-    appName: 'EquiSplit',
+    appName: 'Quota',
     nav: {
       groups: 'Groups',
       expenses: 'Expenses',
@@ -308,7 +308,7 @@ export const translations = {
     },
   },
   it: {
-    appName: 'EquiSplit',
+    appName: 'Quota',
     nav: {
       groups: 'Gruppi',
       expenses: 'Spese',

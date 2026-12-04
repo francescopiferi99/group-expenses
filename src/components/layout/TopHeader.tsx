@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useI18n } from '../../i18n/I18nContext';
 import { useAuth } from '../../context/AuthContext';
+import { BrandMarkIcon } from '../../icons/Icons';
 import { Avatar } from '../common/Avatar';
 
 export const TopHeader: React.FC = () => {
@@ -20,19 +21,10 @@ export const TopHeader: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 h-14 border-b border-border bg-surface">
       <div className="max-w-5xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
-        {/* Left: Crisp Geometric Mark + Wordmark + Breadcrumb */}
+        {/* Left: Quota Divided-Coin Mark + Wordmark + Breadcrumb */}
         <div className="flex items-center gap-2.5 min-w-0">
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
-            <span className="w-6 h-6 rounded-[6px] bg-primary text-primary-fg flex items-center justify-center shrink-0">
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M3 5.2h10M3 10.8h6.5"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
+            <BrandMarkIcon size={26} className="shrink-0" />
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-fg">
               {t.appName}
             </span>

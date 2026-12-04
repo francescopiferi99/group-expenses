@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="8" fill="#141413"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7.5" stroke="#ffffff" stroke-opacity="0.1"/>
+  <!-- Main 3/4 Coin -->
+  <path d="M14.8 17.2 L14.8 8.7 A8.5 8.5 0 1 0 23.3 17.2 Z" fill="#F7F7F5"/>
+  <!-- Detached 1/4 Share Wedge -->
+  <path d="M17.2 14.8 L17.2 6.3 A8.5 8.5 0 0 1 25.7 14.8 Z" fill="#4ADE80"/>
+</svg>

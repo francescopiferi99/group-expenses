@@ -1,4 +1,4 @@
-# EquiSplit — Gestione Spese di Gruppo
+# Quota — Gestione Spese di Gruppo
 
 Applicazione web collaborativa in tempo reale per dividere le spese di gruppo (viaggi, coinquilini, cene), progettata per essere ospitata **gratuitamente** su **GitHub Pages** con backend **Supabase** (Auth, PostgreSQL, Row Level Security, Realtime e automazione spese ricorrenti).
 

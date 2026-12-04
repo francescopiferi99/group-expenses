@@ -26,12 +26,14 @@ const BaseSvg: React.FC<IconProps> = ({ size = 20, className = '', children, ...
    BRAND & AUTH ICONS
    ========================================================================== */
 
-export const BrandMarkIcon: React.FC<IconProps> = ({ size = 28, className = '' }) => (
+export const BrandMarkIcon: React.FC<IconProps> = ({ size = 26, className = '' }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
-    <rect width="32" height="32" rx="10" fill="currentColor" fillOpacity="0.14" />
-    <circle cx="12.5" cy="16" r="5.5" stroke="currentColor" strokeWidth="2" />
-    <circle cx="19.5" cy="16" r="5.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.72" />
-    <path d="M16 11.5v9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <rect width="32" height="32" rx="8" fill="#141413" />
+    <rect x="0.5" y="0.5" width="31" height="31" rx="7.5" stroke="#ffffff" strokeOpacity="0.14" />
+    {/* Main 3/4 Coin */}
+    <path d="M14.8 17.2 L14.8 8.7 A8.5 8.5 0 1 0 23.3 17.2 Z" fill="#F7F7F5" />
+    {/* Detached 1/4 Share Wedge */}
+    <path d="M17.2 14.8 L17.2 6.3 A8.5 8.5 0 0 1 25.7 14.8 Z" fill="#4ADE80" />
   </svg>
 );
 
