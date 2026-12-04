@@ -276,7 +276,7 @@ as $$
   );
 $$;
 
--- Check whether the current authenticated user shares any group with target profile
+-- Check whether the current authenticated user shares any group or group history with target profile
 create or replace function public.shares_group_with(_profile_id uuid)
 returns boolean
 language sql
@@ -290,7 +290,86 @@ as $$
     join public.group_members gm2 on gm1.group_id = gm2.group_id
     where gm1.user_id = auth.uid()
       and gm2.user_id = _profile_id
+  )
+  or exists (
+    select 1
+    from public.group_members gm
+    join public.expenses e on e.group_id = gm.group_id
+    left join public.expense_splits es on es.expense_id = e.id
+    where gm.user_id = auth.uid()
+      and (e.paid_by = _profile_id or e.created_by = _profile_id or es.user_id = _profile_id)
+  )
+  or exists (
+    select 1
+    from public.group_members gm
+    join public.settlements s on s.group_id = gm.group_id
+    where gm.user_id = auth.uid()
+      and (s.from_user_id = _profile_id or s.to_user_id = _profile_id)
   );
+$$;
+
+-- Atomically leave a group or remove a settled member, promoting the earliest remaining member if owner leaves
+create or replace function public.leave_or_remove_group_member(
+  _group_id uuid,
+  _target_user_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_id uuid := auth.uid();
+  target_role text;
+  next_owner_member_id uuid;
+begin
+  if caller_id is null then
+    raise exception 'Authentication required';
+  end if;
+
+  if caller_id <> _target_user_id and not public.is_group_owner(_group_id) then
+    raise exception 'Not authorized to remove this member';
+  end if;
+
+  select role into target_role
+  from public.group_members
+  where group_id = _group_id
+    and user_id = _target_user_id;
+
+  if target_role is null then
+    return false;
+  end if;
+
+  -- If the departing member is an owner and other members exist, promote the earliest remaining member
+  if target_role = 'owner' then
+    if not exists (
+      select 1
+      from public.group_members
+      where group_id = _group_id
+        and user_id <> _target_user_id
+        and role = 'owner'
+    ) then
+      select id into next_owner_member_id
+      from public.group_members
+      where group_id = _group_id
+        and user_id <> _target_user_id
+      order by joined_at asc
+      limit 1;
+
+      if next_owner_member_id is not null then
+        update public.group_members
+        set role = 'owner'
+        where id = next_owner_member_id;
+      end if;
+    end if;
+  end if;
+
+  delete from public.group_members
+  where group_id = _group_id
+    and user_id = _target_user_id;
+
+  return true;
+end;
 $$;
 
 -- Preview basic group metadata from an invite code before joining
@@ -422,6 +501,13 @@ create policy "group_members_select_members"
   on public.group_members for select
   to authenticated
   using (public.is_group_member(group_id));
+
+drop policy if exists "group_members_update_owner" on public.group_members;
+create policy "group_members_update_owner"
+  on public.group_members for update
+  to authenticated
+  using (public.is_group_owner(group_id))
+  with check (public.is_group_owner(group_id));
 
 drop policy if exists "group_members_delete_self_or_owner" on public.group_members;
 create policy "group_members_delete_self_or_owner"

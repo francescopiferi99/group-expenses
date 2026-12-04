@@ -445,3 +445,48 @@ export const IosShareIcon: React.FC<IconProps> = (props) => (
     <path d="M6 11v7.5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V11" />
   </BaseSvg>
 );
+
+export const SettingsGearIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+  </BaseSvg>
+);
+
+export const SearchIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.8-3.8" />
+  </BaseSvg>
+);
+
+export const FilterFunnelIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <path d="M4 5h16l-6.2 7.2v5.3l-3.6 1.8v-7.1L4 5Z" />
+  </BaseSvg>
+);
+
+export const DownloadFileIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M12 15V3" />
+  </BaseSvg>
+);
+
+export const RefreshCwIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <path d="M21 4v6h-6" />
+    <path d="M3 20v-6h6" />
+    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L21 10" />
+    <path d="M20.49 15a9 9 0 0 1-14.85 3.36L3 14" />
+  </BaseSvg>
+);
+
+export const AlertTriangleIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+    <path d="M12 9v4" />
+    <path d="M12 17h.01" />
+  </BaseSvg>
+);

@@ -172,12 +172,14 @@ export function mapSplitwiseCategory(rawCategory: string): ExpenseCategoryId {
     c.includes('parking') ||
     c.includes('parchegg') ||
     c.includes('trasport') ||
+    c.includes('transport') ||
     c.includes('bicycle')
   ) {
     return 'transport';
   }
   if (
     c.includes('hotel') ||
+    c.includes('lodging') ||
     c.includes('rent') ||
     c.includes('affitto') ||
     c.includes('mortgage') ||
@@ -212,6 +214,8 @@ export function mapSplitwiseCategory(rawCategory: string): ExpenseCategoryId {
     c.includes('gioch') ||
     c.includes('sport') ||
     c.includes('entertain') ||
+    c.includes('leisure') ||
+    c.includes('tempo libero') ||
     c.includes('svago')
   ) {
     return 'entertainment';

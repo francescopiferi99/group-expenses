@@ -14,36 +14,63 @@ import {
   ReceiptListIcon,
   RepeatRecurringIcon,
   ScaleBalanceIcon,
+  SearchIcon,
+  SettingsGearIcon,
   ShareInviteIcon,
   TrashIcon,
 } from '../../icons/Icons';
 import {
   createSettlementRecord,
   deleteExpenseRecord,
+  deleteGroupRecord,
   deleteRecurringRule,
   deleteSettlementRecord,
   fetchGroupBundle,
+  leaveOrRemoveGroupMember,
+  regenerateGroupInviteCode,
   saveExpenseRecord,
+  saveRecurringRuleRecord,
   subscribeToGroupRealtime,
   syncDueRecurringExpenses,
   toggleRecurringRule,
+  updateGroupDetails,
+  updateSettlementRecord,
   type GroupBundle,
   type SaveExpensePayload,
+  type SaveRecurringRulePayload,
 } from '../../lib/dataService';
-import type { Expense, Settlement, SimplifiedDebt } from '../../types/models';
+import type {
+  Expense,
+  ExpenseCategoryId,
+  RecurringExpense,
+  Settlement,
+  SimplifiedDebt,
+} from '../../types/models';
+import {
+  buildGroupSplitwiseCsv,
+  downloadGroupCsvFile,
+} from '../../utils/csvExporter';
 import { formatCurrency } from '../../utils/currency';
 import { calculateMemberBalances, simplifyDebts } from '../../utils/debtSimplifier';
 import { AnalyticsTab } from '../analytics/AnalyticsTab';
 import { BalancesTab } from '../balances/BalancesTab';
 import { SettleUpModal } from '../balances/SettleUpModal';
 import { Avatar } from '../common/Avatar';
+import { ConfirmModal } from '../common/ConfirmModal';
 import { ModalSheet } from '../common/ModalSheet';
-import { ExpenseModal } from '../expenses/ExpenseModal';
 import {
   ExpenseDetailModal,
   type SelectedActivityDetail,
 } from '../expenses/ExpenseDetailModal';
+import { ExpenseModal } from '../expenses/ExpenseModal';
+import {
+  DEFAULT_LEDGER_FILTERS,
+  LedgerFilterBar,
+  type LedgerFiltersState,
+} from '../expenses/LedgerFilterBar';
+import { RecurringRuleModal } from '../expenses/RecurringRuleModal';
 import { RecurringTab } from '../expenses/RecurringTab';
+import { GroupSettingsModal } from './GroupSettingsModal';
 
 type GroupTab = 'expenses' | 'balances' | 'analytics' | 'recurring';
 
@@ -63,16 +90,38 @@ export const GroupDetailPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<GroupTab>('expenses');
   const [toast, setToast] = useState<string | null>(null);
 
+  // Ledger filters
+  const [ledgerFilters, setLedgerFilters] = useState<LedgerFiltersState>(
+    DEFAULT_LEDGER_FILTERS
+  );
+
   // Modals
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<SelectedActivityDetail | null>(null);
 
   const [settleModalOpen, setSettleModalOpen] = useState(false);
+  const [editingSettlement, setEditingSettlement] = useState<Settlement | null>(null);
   const [prefilledDebt, setPrefilledDebt] = useState<SimplifiedDebt | undefined>(undefined);
 
+  const [recurringModalOpen, setRecurringModalOpen] = useState(false);
+  const [editingRecurringRule, setEditingRecurringRule] =
+    useState<RecurringExpense | null>(null);
+
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
+
+  // Destructive confirmation modals
+  const [expenseToDelete, setExpenseToDelete] = useState<Expense | null>(null);
+  const [settlementToDelete, setSettlementToDelete] = useState<Settlement | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    setTimeout(() => {
+      setToast((cur) => (cur === message ? null : cur));
+    }, 3500);
+  }, []);
 
   const loadBundle = useCallback(async () => {
     if (!groupId) return;
@@ -86,6 +135,10 @@ export const GroupDetailPage: React.FC = () => {
   }, [groupId, isDemo, navigate]);
 
   useEffect(() => {
+    setLedgerFilters(DEFAULT_LEDGER_FILTERS);
+  }, [groupId]);
+
+  useEffect(() => {
     let mounted = true;
 
     async function initGroup() {
@@ -94,10 +147,7 @@ export const GroupDetailPage: React.FC = () => {
       try {
         const generated = await syncDueRecurringExpenses(groupId, isDemo);
         if (mounted && generated > 0) {
-          setToast(formatText(t.recurring.generatedToast, { count: generated }));
-          setTimeout(() => {
-            if (mounted) setToast(null);
-          }, 4000);
+          showToast(formatText(t.recurring.generatedToast, { count: generated }));
         }
       } catch {
         // non-blocking
@@ -117,7 +167,7 @@ export const GroupDetailPage: React.FC = () => {
       mounted = false;
       unsubscribe();
     };
-  }, [groupId, isDemo, loadBundle, formatText, t.recurring.generatedToast]);
+  }, [groupId, isDemo, loadBundle, formatText, t.recurring.generatedToast, showToast]);
 
   const balances = useMemo(() => {
     if (!bundle) return [];
@@ -143,7 +193,35 @@ export const GroupDetailPage: React.FC = () => {
     return mine.length > 0 ? mine : simplifiedDebts;
   }, [simplifiedDebts, profile]);
 
-  const groupedActivity = useMemo(() => {
+  const getMemberNameFromBundle = useCallback(
+    (uid: string) => {
+      if (!bundle) return 'Member';
+      const raw =
+        bundle.members.find((m) => m.user_id === uid)?.profile?.full_name ??
+        bundle.historicalProfiles[uid]?.full_name;
+      return raw?.replace(/\(.*?\)/g, '').trim() || 'Member';
+    },
+    [bundle]
+  );
+
+  const getMemberAvatarFromBundle = useCallback(
+    (uid: string) => {
+      if (!bundle) return null;
+      return (
+        bundle.members.find((m) => m.user_id === uid)?.profile?.avatar_url ??
+        bundle.historicalProfiles[uid]?.avatar_url ??
+        null
+      );
+    },
+    [bundle]
+  );
+
+  const availableCategories = useMemo<ExpenseCategoryId[]>(() => {
+    if (!bundle) return [];
+    return Array.from(new Set(bundle.expenses.map((e) => e.category)));
+  }, [bundle]);
+
+  const allActivityItems = useMemo<ActivityItem[]>(() => {
     if (!bundle) return [];
     const expItems: ActivityItem[] = bundle.expenses.map((expense) => ({
       kind: 'expense',
@@ -157,12 +235,101 @@ export const GroupDetailPage: React.FC = () => {
       createdAt: settlement.created_at,
       settlement,
     }));
-    const sorted = [...expItems, ...setItems].sort(
+    return [...expItems, ...setItems].sort(
       (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
     );
+  }, [bundle]);
 
+  const filteredActivityItems = useMemo<ActivityItem[]>(() => {
+    const q = ledgerFilters.query.trim().toLowerCase();
+
+    let minDate = '';
+    let maxDate = '';
+    if (
+      ledgerFilters.datePreset === '7d' ||
+      ledgerFilters.datePreset === '30d' ||
+      ledgerFilters.datePreset === '90d'
+    ) {
+      const days =
+        ledgerFilters.datePreset === '7d'
+          ? 7
+          : ledgerFilters.datePreset === '30d'
+          ? 30
+          : 90;
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - days);
+      minDate = cutoff.toISOString().slice(0, 10);
+    } else if (ledgerFilters.datePreset === 'custom') {
+      minDate = ledgerFilters.dateFrom;
+      maxDate = ledgerFilters.dateTo;
+    }
+
+    return allActivityItems.filter((item) => {
+      if (ledgerFilters.activityType === 'expenses' && item.kind !== 'expense') {
+        return false;
+      }
+      if (ledgerFilters.activityType === 'settlements' && item.kind !== 'settlement') {
+        return false;
+      }
+
+      if (minDate && item.date < minDate) return false;
+      if (maxDate && item.date > maxDate) return false;
+
+      if (item.kind === 'expense') {
+        const exp = item.expense;
+        if (ledgerFilters.category !== 'all' && exp.category !== ledgerFilters.category) {
+          return false;
+        }
+        if (ledgerFilters.memberId !== 'all') {
+          const mid = ledgerFilters.memberId;
+          const inSplits = exp.splits?.some(
+            (sp) =>
+              sp.user_id === mid &&
+              (Number(sp.paid_amount) > 0.005 || Number(sp.owed_amount) > 0.005)
+          );
+          if (exp.paid_by !== mid && !inSplits) {
+            return false;
+          }
+        }
+        if (q) {
+          const payerName = getMemberNameFromBundle(exp.paid_by).toLowerCase();
+          const splitNames = (exp.splits ?? [])
+            .filter(
+              (sp) => Number(sp.paid_amount) > 0.005 || Number(sp.owed_amount) > 0.005
+            )
+            .map((sp) => getMemberNameFromBundle(sp.user_id).toLowerCase())
+            .join(' ');
+          const haystack = `${exp.title} ${exp.notes ?? ''} ${payerName} ${splitNames}`.toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      }
+
+      // Settlement item
+      if (ledgerFilters.category !== 'all') {
+        return false;
+      }
+      const s = item.settlement;
+      if (
+        ledgerFilters.memberId !== 'all' &&
+        s.from_user_id !== ledgerFilters.memberId &&
+        s.to_user_id !== ledgerFilters.memberId
+      ) {
+        return false;
+      }
+      if (q) {
+        const fromName = getMemberNameFromBundle(s.from_user_id).toLowerCase();
+        const toName = getMemberNameFromBundle(s.to_user_id).toLowerCase();
+        const haystack = `${fromName} ${toName} ${s.notes ?? ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allActivityItems, ledgerFilters, getMemberNameFromBundle]);
+
+  const groupedActivity = useMemo(() => {
     const sections: { date: string; items: ActivityItem[] }[] = [];
-    for (const item of sorted) {
+    for (const item of filteredActivityItems) {
       const last = sections[sections.length - 1];
       if (last && last.date === item.date) {
         last.items.push(item);
@@ -171,7 +338,17 @@ export const GroupDetailPage: React.FC = () => {
       }
     }
     return sections;
-  }, [bundle]);
+  }, [filteredActivityItems]);
+
+  const matchingExpenseSubtotalBase = useMemo(
+    () =>
+      filteredActivityItems.reduce(
+        (sum, item) =>
+          item.kind === 'expense' ? sum + Number(item.expense.base_amount || 0) : sum,
+        0
+      ),
+    [filteredActivityItems]
+  );
 
   const formatDateHeader = (isoDate: string) => {
     const [y, m, d] = isoDate.split('-').map(Number);
@@ -194,10 +371,10 @@ export const GroupDetailPage: React.FC = () => {
     );
   }
 
-  const { group, members, expenses, recurringExpenses } = bundle;
-  const getMemberName = (uid: string) =>
-    members.find((m) => m.user_id === uid)?.profile?.full_name?.replace(/\(.*?\)/g, '').trim() ??
-    'Member';
+  const { group, members, expenses, settlements, recurringExpenses, historicalProfiles } =
+    bundle;
+  const activeMemberIds = new Set(members.map((m) => m.user_id));
+  const sidebarBalances = balances.filter((b) => activeMemberIds.has(b.userId));
 
   const shareableLink = `${window.location.origin}${window.location.pathname}#/join/${group.invite_code}`;
 
@@ -216,13 +393,14 @@ export const GroupDetailPage: React.FC = () => {
     await loadBundle();
   };
 
-  const handleDeleteExpense = async (expenseId: string) => {
-    if (!window.confirm(t.group.deleteConfirm)) return;
-    await deleteExpenseRecord(expenseId, isDemo);
+  const handleConfirmDeleteExpense = async () => {
+    if (!expenseToDelete) return;
+    await deleteExpenseRecord(expenseToDelete.id, isDemo);
     await loadBundle();
   };
 
-  const handleCreateSettlement = async (params: {
+  const handleSaveSettlement = async (params: {
+    id?: string;
     fromUserId: string;
     toUserId: string;
     amount: number;
@@ -232,24 +410,77 @@ export const GroupDetailPage: React.FC = () => {
     settledAt: string;
     notes: string;
   }) => {
-    await createSettlementRecord(
-      {
-        groupId: group.id,
-        createdBy: profile.id,
-        ...params,
-      },
-      isDemo
-    );
+    if (params.id) {
+      await updateSettlementRecord(
+        {
+          id: params.id,
+          fromUserId: params.fromUserId,
+          toUserId: params.toUserId,
+          amount: params.amount,
+          currency: params.currency,
+          exchangeRate: params.exchangeRate,
+          baseAmount: params.baseAmount,
+          settledAt: params.settledAt,
+          notes: params.notes,
+        },
+        isDemo
+      );
+    } else {
+      await createSettlementRecord(
+        {
+          groupId: group.id,
+          createdBy: profile.id,
+          ...params,
+        },
+        isDemo
+      );
+    }
     await loadBundle();
   };
 
-  const handleDeleteSettlement = async (settlementId: string) => {
-    if (!window.confirm(t.group.deleteConfirm)) return;
-    await deleteSettlementRecord(settlementId, isDemo);
+  const handleConfirmDeleteSettlement = async () => {
+    if (!settlementToDelete) return;
+    await deleteSettlementRecord(settlementToDelete.id, isDemo);
     await loadBundle();
+  };
+
+  const handleSaveRecurringRule = async (payload: SaveRecurringRulePayload) => {
+    await saveRecurringRuleRecord(payload, isDemo);
+    await loadBundle();
+  };
+
+  const handleExportCsv = (scope: 'filtered' | 'full') => {
+    const targetExpenses =
+      scope === 'full'
+        ? expenses
+        : filteredActivityItems
+            .filter((i): i is Extract<ActivityItem, { kind: 'expense' }> => i.kind === 'expense')
+            .map((i) => i.expense);
+    const targetSettlements =
+      scope === 'full'
+        ? settlements
+        : filteredActivityItems
+            .filter(
+              (i): i is Extract<ActivityItem, { kind: 'settlement' }> =>
+                i.kind === 'settlement'
+            )
+            .map((i) => i.settlement);
+
+    const { csvContent, rowCount } = buildGroupSplitwiseCsv({
+      group,
+      members,
+      historicalProfiles,
+      expenses: targetExpenses,
+      settlements: targetSettlements,
+      categoryLabels: t.categories,
+    });
+
+    downloadGroupCsvFile(group.name, csvContent);
+    showToast(formatText(t.groupSettings.exportedToast, { count: rowCount }));
   };
 
   const openSettleWithDebt = (debt?: SimplifiedDebt) => {
+    setEditingSettlement(null);
     if (debt) {
       setPrefilledDebt(debt);
     } else {
@@ -278,6 +509,13 @@ export const GroupDetailPage: React.FC = () => {
       Icon: RepeatRecurringIcon,
     },
   ];
+
+  const isLedgerFiltered =
+    Boolean(ledgerFilters.query.trim()) ||
+    ledgerFilters.activityType !== 'all' ||
+    ledgerFilters.category !== 'all' ||
+    ledgerFilters.memberId !== 'all' ||
+    ledgerFilters.datePreset !== 'all';
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pb-16 space-y-6">
@@ -308,7 +546,9 @@ export const GroupDetailPage: React.FC = () => {
               </span>
             </div>
             {group.description && (
-              <p className="text-xs text-fg-muted mt-0.5 line-clamp-1">{group.description}</p>
+              <p className="text-xs text-fg-muted mt-0.5 line-clamp-1">
+                {group.description}
+              </p>
             )}
           </div>
         </div>
@@ -330,6 +570,16 @@ export const GroupDetailPage: React.FC = () => {
           >
             <HandshakeSettleIcon size={14} className="text-fg-muted" />
             <span>{t.group.settleUp}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsModalOpen(true)}
+            title={t.groupSettings.buttonLabel}
+            aria-label={t.groupSettings.buttonLabel}
+            className="btn-secondary px-2.5"
+          >
+            <SettingsGearIcon size={15} className="text-fg-muted" />
           </button>
 
           <button
@@ -385,8 +635,6 @@ export const GroupDetailPage: React.FC = () => {
                   debt.toUserId === profile.id || debt.fromUserId === profile.id;
                 const counterpartId =
                   debt.toUserId === profile.id ? debt.fromUserId : debt.toUserId;
-                const counterpartMember = members.find((m) => m.user_id === counterpartId);
-                const fromMember = members.find((m) => m.user_id === debt.fromUserId);
 
                 return (
                   <div
@@ -396,27 +644,27 @@ export const GroupDetailPage: React.FC = () => {
                     {involvesMe ? (
                       <div className="flex items-center gap-1.5 min-w-0 text-fg">
                         <Avatar
-                          name={getMemberName(counterpartId)}
-                          avatarUrl={counterpartMember?.profile?.avatar_url}
+                          name={getMemberNameFromBundle(counterpartId)}
+                          avatarUrl={getMemberAvatarFromBundle(counterpartId)}
                           size="xs"
                         />
                         <span className="font-medium truncate">
-                          {getMemberName(counterpartId).split(' ')[0]}
+                          {getMemberNameFromBundle(counterpartId).split(' ')[0]}
                         </span>
                       </div>
                     ) : (
                       <div className="flex items-center gap-1 min-w-0 text-fg">
                         <Avatar
-                          name={getMemberName(debt.fromUserId)}
-                          avatarUrl={fromMember?.profile?.avatar_url}
+                          name={getMemberNameFromBundle(debt.fromUserId)}
+                          avatarUrl={getMemberAvatarFromBundle(debt.fromUserId)}
                           size="xs"
                         />
                         <span className="font-medium truncate">
-                          {getMemberName(debt.fromUserId).split(' ')[0]}
+                          {getMemberNameFromBundle(debt.fromUserId).split(' ')[0]}
                         </span>
                         <ArrowRightIcon size={11} className="text-fg-subtle shrink-0" />
                         <span className="font-medium truncate">
-                          {getMemberName(debt.toUserId).split(' ')[0]}
+                          {getMemberNameFromBundle(debt.toUserId).split(' ')[0]}
                         </span>
                       </div>
                     )}
@@ -479,14 +727,30 @@ export const GroupDetailPage: React.FC = () => {
       {/* Main Content Area */}
       {activeTab === 'expenses' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left 8 Cols: Chronological Ledger */}
+          {/* Left 8 Cols: Search/Filter Bar + Chronological Ledger */}
           <div className="lg:col-span-8 space-y-5">
-            {groupedActivity.length === 0 ? (
+            <LedgerFilterBar
+              filters={ledgerFilters}
+              onChange={setLedgerFilters}
+              availableCategories={availableCategories}
+              members={members}
+              baseCurrency={group.base_currency}
+              hasAnyActivity={allActivityItems.length > 0}
+              matchingItemCount={filteredActivityItems.length}
+              matchingExpenseSubtotalBase={matchingExpenseSubtotalBase}
+              onExportCsv={() =>
+                handleExportCsv(isLedgerFiltered ? 'filtered' : 'full')
+              }
+            />
+
+            {allActivityItems.length === 0 ? (
               <div className="card p-10 text-center space-y-2.5">
                 <div className="w-10 h-10 rounded-lg bg-surface-container border border-border text-fg-muted flex items-center justify-center mx-auto">
                   <ReceiptListIcon size={18} />
                 </div>
-                <h2 className="text-sm font-semibold text-fg">{t.group.noActivityTitle}</h2>
+                <h2 className="text-sm font-semibold text-fg">
+                  {t.group.noActivityTitle}
+                </h2>
                 <p className="text-xs text-fg-muted max-w-xs mx-auto leading-relaxed">
                   {t.group.noActivityDesc}
                 </p>
@@ -504,6 +768,27 @@ export const GroupDetailPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+            ) : groupedActivity.length === 0 ? (
+              <div className="card p-10 text-center space-y-2.5">
+                <div className="w-10 h-10 rounded-lg bg-surface-container border border-border text-fg-muted flex items-center justify-center mx-auto">
+                  <SearchIcon size={17} />
+                </div>
+                <h2 className="text-sm font-semibold text-fg">
+                  {t.ledgerFilter.noMatchesTitle}
+                </h2>
+                <p className="text-xs text-fg-muted max-w-xs mx-auto leading-relaxed">
+                  {t.ledgerFilter.noMatchesDesc}
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setLedgerFilters({ ...DEFAULT_LEDGER_FILTERS })}
+                    className="btn-secondary h-8 text-xs"
+                  >
+                    {t.ledgerFilter.clearBtn}
+                  </button>
+                </div>
+              </div>
             ) : (
               groupedActivity.map((section) => (
                 <section key={section.date} className="space-y-2">
@@ -515,8 +800,8 @@ export const GroupDetailPage: React.FC = () => {
                     {section.items.map((item) => {
                       if (item.kind === 'settlement') {
                         const s = item.settlement;
-                        const fromName = getMemberName(s.from_user_id);
-                        const toName = getMemberName(s.to_user_id);
+                        const fromName = getMemberNameFromBundle(s.from_user_id);
+                        const toName = getMemberNameFromBundle(s.to_user_id);
                         return (
                           <div
                             key={`set-${s.id}`}
@@ -539,7 +824,10 @@ export const GroupDetailPage: React.FC = () => {
                               </div>
                               <div className="min-w-0">
                                 <p className="text-sm font-medium text-fg truncate">
-                                  {formatText(t.group.paidTo, { from: fromName, to: toName })}
+                                  {formatText(t.group.paidTo, {
+                                    from: fromName,
+                                    to: toName,
+                                  })}
                                 </p>
                                 <p className="text-xs text-fg-muted truncate">
                                   {t.group.settlementRecord}
@@ -551,7 +839,11 @@ export const GroupDetailPage: React.FC = () => {
                             <div className="flex items-center gap-2 shrink-0 tabular-nums">
                               <div className="text-right">
                                 <p className="text-sm font-semibold text-positive">
-                                  {formatCurrency(s.base_amount, group.base_currency, locale)}
+                                  {formatCurrency(
+                                    s.base_amount,
+                                    group.base_currency,
+                                    locale
+                                  )}
                                 </p>
                                 {s.currency !== group.base_currency && (
                                   <p className="text-[11px] text-fg-muted">
@@ -559,17 +851,32 @@ export const GroupDetailPage: React.FC = () => {
                                   </p>
                                 )}
                               </div>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleDeleteSettlement(s.id);
-                                }}
-                                title={t.group.delete}
-                                className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-negative hover:bg-negative-bg sm:opacity-0 sm:group-hover:opacity-100 transition-all"
-                              >
-                                <TrashIcon size={14} />
-                              </button>
+
+                              <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingSettlement(s);
+                                    setSettleModalOpen(true);
+                                  }}
+                                  title={t.group.edit}
+                                  className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-surface-container transition-colors"
+                                >
+                                  <EditPencilIcon size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSettlementToDelete(s);
+                                  }}
+                                  title={t.group.delete}
+                                  className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-negative hover:bg-negative-bg transition-colors"
+                                >
+                                  <TrashIcon size={14} />
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );
@@ -625,9 +932,11 @@ export const GroupDetailPage: React.FC = () => {
 
                               <p className="text-xs text-fg-muted truncate">
                                 {exp.is_multi_payer && payersCount > 1
-                                  ? formatText(t.group.paidByMultiple, { count: payersCount })
+                                  ? formatText(t.group.paidByMultiple, {
+                                      count: payersCount,
+                                    })
                                   : formatText(t.group.paidBy, {
-                                      name: getMemberName(exp.paid_by),
+                                      name: getMemberNameFromBundle(exp.paid_by),
                                     })}
                                 {exp.currency !== group.base_currency
                                   ? ` · ${formatCurrency(exp.amount, exp.currency, locale)}`
@@ -639,7 +948,11 @@ export const GroupDetailPage: React.FC = () => {
                           <div className="flex items-center gap-2 shrink-0 tabular-nums">
                             <div className="text-right">
                               <div className="text-sm font-semibold text-fg">
-                                {formatCurrency(exp.base_amount, group.base_currency, locale)}
+                                {formatCurrency(
+                                  exp.base_amount,
+                                  group.base_currency,
+                                  locale
+                                )}
                               </div>
                               {myDelta > 0.005 ? (
                                 <div className="text-[11px] font-medium text-positive">
@@ -647,7 +960,12 @@ export const GroupDetailPage: React.FC = () => {
                                 </div>
                               ) : myDelta < -0.005 ? (
                                 <div className="text-[11px] font-medium text-negative">
-                                  −{formatCurrency(Math.abs(myDelta), group.base_currency, locale)}
+                                  −
+                                  {formatCurrency(
+                                    Math.abs(myDelta),
+                                    group.base_currency,
+                                    locale
+                                  )}
                                 </div>
                               ) : isInvolved ? (
                                 <div className="text-[11px] text-fg-muted">
@@ -683,7 +1001,7 @@ export const GroupDetailPage: React.FC = () => {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  void handleDeleteExpense(exp.id);
+                                  setExpenseToDelete(exp);
                                 }}
                                 title={t.group.delete}
                                 className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-negative hover:bg-negative-bg transition-colors"
@@ -703,7 +1021,6 @@ export const GroupDetailPage: React.FC = () => {
 
           {/* Right 4 Cols: Contextual Group Sidebar (Members & Invite Code) */}
           <aside className="lg:col-span-4 space-y-4">
-            {/* Members & Invite Code Card */}
             <div className="card p-4 space-y-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-fg-muted">
@@ -716,18 +1033,28 @@ export const GroupDetailPage: React.FC = () => {
                   title={t.group.copyCode}
                 >
                   <span>{group.invite_code}</span>
-                  {copiedField === 'code' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                  {copiedField === 'code' ? (
+                    <CheckIcon size={12} />
+                  ) : (
+                    <CopyIcon size={12} />
+                  )}
                 </button>
               </div>
 
               <div className="space-y-2 tabular-nums">
-                {balances.map((b) => {
-                  const m = members.find((mem) => mem.user_id === b.userId);
-                  const name = getMemberName(b.userId);
+                {sidebarBalances.map((b) => {
+                  const name = getMemberNameFromBundle(b.userId);
                   return (
-                    <div key={b.userId} className="flex items-center justify-between gap-2 text-xs">
+                    <div
+                      key={b.userId}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
                       <div className="flex items-center gap-2 min-w-0">
-                        <Avatar name={name} avatarUrl={m?.profile?.avatar_url} size="xs" />
+                        <Avatar
+                          name={name}
+                          avatarUrl={getMemberAvatarFromBundle(b.userId)}
+                          size="xs"
+                        />
                         <span className="text-fg truncate">{name}</span>
                       </div>
                       <span
@@ -755,6 +1082,7 @@ export const GroupDetailPage: React.FC = () => {
         <BalancesTab
           baseCurrency={group.base_currency}
           members={members}
+          historicalProfiles={historicalProfiles}
           balances={balances}
           simplifiedDebts={simplifiedDebts}
           onTriggerSettle={openSettleWithDebt}
@@ -774,6 +1102,15 @@ export const GroupDetailPage: React.FC = () => {
           baseCurrency={group.base_currency}
           recurringExpenses={recurringExpenses}
           members={members}
+          historicalProfiles={historicalProfiles}
+          onAddRule={() => {
+            setEditingRecurringRule(null);
+            setRecurringModalOpen(true);
+          }}
+          onEditRule={(rule) => {
+            setEditingRecurringRule(rule);
+            setRecurringModalOpen(true);
+          }}
           onToggleActive={async (id, next) => {
             await toggleRecurringRule(id, next, isDemo);
             await loadBundle();
@@ -826,12 +1163,17 @@ export const GroupDetailPage: React.FC = () => {
         onClose={() => setSelectedDetail(null)}
         baseCurrency={group.base_currency}
         members={members}
+        historicalProfiles={historicalProfiles}
         onEditExpense={(exp) => {
           setEditingExpense(exp);
           setExpenseModalOpen(true);
         }}
-        onDeleteExpense={(id) => void handleDeleteExpense(id)}
-        onDeleteSettlement={(id) => void handleDeleteSettlement(id)}
+        onDeleteExpense={(exp) => setExpenseToDelete(exp)}
+        onEditSettlement={(s) => {
+          setEditingSettlement(s);
+          setSettleModalOpen(true);
+        }}
+        onDeleteSettlement={(s) => setSettlementToDelete(s)}
       />
 
       <ExpenseModal
@@ -850,13 +1192,91 @@ export const GroupDetailPage: React.FC = () => {
 
       <SettleUpModal
         open={settleModalOpen}
-        onClose={() => setSettleModalOpen(false)}
+        onClose={() => {
+          setSettleModalOpen(false);
+          setEditingSettlement(null);
+        }}
         baseCurrency={group.base_currency}
         members={members}
+        editingSettlement={editingSettlement}
         initialFromUserId={prefilledDebt?.fromUserId}
         initialToUserId={prefilledDebt?.toUserId}
         initialAmount={prefilledDebt?.amount}
-        onConfirm={handleCreateSettlement}
+        onConfirm={handleSaveSettlement}
+      />
+
+      <RecurringRuleModal
+        open={recurringModalOpen}
+        onClose={() => {
+          setRecurringModalOpen(false);
+          setEditingRecurringRule(null);
+        }}
+        groupId={group.id}
+        baseCurrency={group.base_currency}
+        currentUserId={profile.id}
+        members={members}
+        editingRule={editingRecurringRule}
+        onSave={handleSaveRecurringRule}
+      />
+
+      <GroupSettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        group={group}
+        members={members}
+        balances={balances}
+        currentUserId={profile.id}
+        hasActivity={expenses.length > 0 || settlements.length > 0}
+        onSaveDetails={async (params) => {
+          await updateGroupDetails({ groupId: group.id, ...params }, isDemo);
+          await loadBundle();
+          showToast(t.groupSettings.savedToast);
+        }}
+        onRegenerateInvite={async () => {
+          const next = await regenerateGroupInviteCode(group.id, isDemo);
+          await loadBundle();
+          showToast(t.groupSettings.regeneratedToast);
+          return next;
+        }}
+        onRemoveMember={async (targetUserId, targetName) => {
+          await leaveOrRemoveGroupMember({ groupId: group.id, targetUserId }, isDemo);
+          await loadBundle();
+          showToast(formatText(t.groupSettings.memberRemovedToast, { name: targetName }));
+        }}
+        onLeaveGroup={async () => {
+          await leaveOrRemoveGroupMember(
+            { groupId: group.id, targetUserId: profile.id },
+            isDemo
+          );
+          navigate('/', { replace: true });
+        }}
+        onDeleteGroup={async () => {
+          await deleteGroupRecord(group.id, isDemo);
+          navigate('/', { replace: true });
+        }}
+        onExportFullCsv={() => handleExportCsv('full')}
+      />
+
+      <ConfirmModal
+        open={Boolean(expenseToDelete)}
+        onClose={() => setExpenseToDelete(null)}
+        title={t.confirmModal.deleteExpenseTitle}
+        description={formatText(t.confirmModal.deleteExpenseDesc, {
+          title: expenseToDelete?.title ?? '',
+        })}
+        confirmLabel={t.group.delete}
+        tone="danger"
+        onConfirm={handleConfirmDeleteExpense}
+      />
+
+      <ConfirmModal
+        open={Boolean(settlementToDelete)}
+        onClose={() => setSettlementToDelete(null)}
+        title={t.confirmModal.deleteSettlementTitle}
+        description={t.confirmModal.deleteSettlementDesc}
+        confirmLabel={t.group.delete}
+        tone="danger"
+        onConfirm={handleConfirmDeleteSettlement}
       />
 
       <ModalSheet

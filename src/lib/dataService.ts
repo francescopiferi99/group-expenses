@@ -313,6 +313,27 @@ export interface GroupBundle {
   expenses: Expense[];
   settlements: Settlement[];
   recurringExpenses: RecurringExpense[];
+  historicalProfiles: Record<string, Profile>;
+}
+
+export interface SaveRecurringRulePayload {
+  id?: string;
+  groupId: string;
+  createdBy: string;
+  paidBy: string;
+  title: string;
+  notes: string;
+  category: ExpenseCategoryId;
+  amount: number;
+  currency: string;
+  exchangeRate: number;
+  baseAmount: number;
+  splitMethod: SplitMethod;
+  splitsTemplate: ExpenseSplit[];
+  frequency: RecurringFrequency;
+  startDate: string;
+  nextOccurrenceDate: string;
+  endDate: string | null;
 }
 
 export interface SaveExpensePayload {
@@ -811,6 +832,32 @@ export async function syncDueRecurringExpenses(
   return generatedCount;
 }
 
+function collectReferencedUserIds(
+  expenses: Expense[],
+  settlements: Settlement[],
+  recurringExpenses: RecurringExpense[]
+): Set<string> {
+  const ids = new Set<string>();
+  for (const e of expenses) {
+    if (e.paid_by) ids.add(e.paid_by);
+    if (e.created_by) ids.add(e.created_by);
+    for (const sp of e.splits ?? []) {
+      if (sp.user_id) ids.add(sp.user_id);
+    }
+  }
+  for (const s of settlements) {
+    if (s.from_user_id) ids.add(s.from_user_id);
+    if (s.to_user_id) ids.add(s.to_user_id);
+  }
+  for (const r of recurringExpenses) {
+    if (r.paid_by) ids.add(r.paid_by);
+    for (const sp of r.splits_template ?? []) {
+      if (sp.user_id) ids.add(sp.user_id);
+    }
+  }
+  return ids;
+}
+
 export async function fetchGroupBundle(
   groupId: string,
   isDemo: boolean
@@ -821,6 +868,7 @@ export async function fetchGroupBundle(
     if (!group) return null;
     const members = store.groupMembers
       .filter((gm) => gm.group_id === groupId)
+      .sort((a, b) => a.joined_at.localeCompare(b.joined_at))
       .map((gm) => ({
         ...gm,
         profile: store.profiles.find((p) => p.id === gm.user_id),
@@ -833,7 +881,19 @@ export async function fetchGroupBundle(
       .sort((a, b) => b.settled_at.localeCompare(a.settled_at) || b.created_at.localeCompare(a.created_at));
     const recurringExpenses = store.recurringExpenses.filter((r) => r.group_id === groupId);
 
-    return { group, members, expenses, settlements, recurringExpenses };
+    const historicalProfiles: Record<string, Profile> = {};
+    for (const m of members) {
+      if (m.profile) historicalProfiles[m.user_id] = m.profile;
+    }
+    const referenced = collectReferencedUserIds(expenses, settlements, recurringExpenses);
+    for (const uid of referenced) {
+      if (!historicalProfiles[uid]) {
+        const found = store.profiles.find((p) => p.id === uid);
+        if (found) historicalProfiles[uid] = found;
+      }
+    }
+
+    return { group, members, expenses, settlements, recurringExpenses, historicalProfiles };
   }
 
   const [groupRes, membersRes, expensesRes, settlementsRes, recurringRes] = await Promise.all([
@@ -866,13 +926,201 @@ export async function fetchGroupBundle(
     return null;
   }
 
+  const members = (membersRes.data ?? []) as GroupMember[];
+  const expenses = (expensesRes.data ?? []) as Expense[];
+  const settlements = (settlementsRes.data ?? []) as Settlement[];
+  const recurringExpenses = (recurringRes.data ?? []) as RecurringExpense[];
+
+  const historicalProfiles: Record<string, Profile> = {};
+  for (const m of members) {
+    if (m.profile) historicalProfiles[m.user_id] = m.profile;
+  }
+
+  const referenced = collectReferencedUserIds(expenses, settlements, recurringExpenses);
+  const missingIds = Array.from(referenced).filter((uid) => !historicalProfiles[uid]);
+  if (missingIds.length > 0) {
+    try {
+      const { data: extraProfiles } = await supabase
+        .from('profiles')
+        .select('*')
+        .in('id', missingIds);
+      for (const p of (extraProfiles ?? []) as Profile[]) {
+        historicalProfiles[p.id] = p;
+      }
+    } catch {
+      // Safe fallback if departed member profile RLS is not yet updated
+    }
+  }
+
   return {
     group: groupRes.data as Group,
-    members: (membersRes.data ?? []) as GroupMember[],
-    expenses: (expensesRes.data ?? []) as Expense[],
-    settlements: (settlementsRes.data ?? []) as Settlement[],
-    recurringExpenses: (recurringRes.data ?? []) as RecurringExpense[],
+    members,
+    expenses,
+    settlements,
+    recurringExpenses,
+    historicalProfiles,
   };
+}
+
+export async function updateGroupDetails(
+  params: {
+    groupId: string;
+    name: string;
+    description: string;
+    baseCurrency?: string;
+  },
+  isDemo: boolean
+): Promise<Group> {
+  const patch: Partial<Pick<Group, 'name' | 'description' | 'base_currency'>> = {
+    name: params.name.trim(),
+    description: params.description.trim(),
+  };
+  if (params.baseCurrency) {
+    patch.base_currency = params.baseCurrency;
+  }
+
+  if (isDemo) {
+    const store = readDemoStore();
+    let updated: Group | null = null;
+    store.groups = store.groups.map((g) => {
+      if (g.id !== params.groupId) return g;
+      updated = { ...g, ...patch, updated_at: new Date().toISOString() };
+      return updated;
+    });
+    writeDemoStore(store);
+    if (!updated) throw new Error('Group not found');
+    return updated;
+  }
+
+  const { data, error } = await supabase
+    .from('groups')
+    .update(patch)
+    .eq('id', params.groupId)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? 'Failed to update group');
+  }
+  return data as Group;
+}
+
+export async function regenerateGroupInviteCode(
+  groupId: string,
+  isDemo: boolean
+): Promise<string> {
+  const nextCode = randomInviteCode();
+
+  if (isDemo) {
+    const store = readDemoStore();
+    store.groups = store.groups.map((g) =>
+      g.id === groupId ? { ...g, invite_code: nextCode } : g
+    );
+    writeDemoStore(store);
+    return nextCode;
+  }
+
+  const { data, error } = await supabase
+    .from('groups')
+    .update({ invite_code: nextCode })
+    .eq('id', groupId)
+    .select('invite_code')
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? 'Failed to regenerate invite code');
+  }
+  return String(data.invite_code);
+}
+
+export async function deleteGroupRecord(groupId: string, isDemo: boolean): Promise<void> {
+  if (isDemo) {
+    const store = readDemoStore();
+    store.groups = store.groups.filter((g) => g.id !== groupId);
+    store.groupMembers = store.groupMembers.filter((gm) => gm.group_id !== groupId);
+    store.expenses = store.expenses.filter((e) => e.group_id !== groupId);
+    store.settlements = store.settlements.filter((s) => s.group_id !== groupId);
+    store.recurringExpenses = store.recurringExpenses.filter((r) => r.group_id !== groupId);
+    writeDemoStore(store);
+    return;
+  }
+
+  const { error } = await supabase.from('groups').delete().eq('id', groupId);
+  if (error) throw new Error(error.message);
+}
+
+export async function leaveOrRemoveGroupMember(
+  params: { groupId: string; targetUserId: string },
+  isDemo: boolean
+): Promise<void> {
+  const { groupId, targetUserId } = params;
+
+  if (isDemo) {
+    const store = readDemoStore();
+    const groupMembers = store.groupMembers
+      .filter((gm) => gm.group_id === groupId)
+      .sort((a, b) => a.joined_at.localeCompare(b.joined_at));
+    const target = groupMembers.find((gm) => gm.user_id === targetUserId);
+    if (!target) return;
+
+    const remaining = groupMembers.filter((gm) => gm.user_id !== targetUserId);
+    if (
+      target.role === 'owner' &&
+      remaining.length > 0 &&
+      !remaining.some((gm) => gm.role === 'owner')
+    ) {
+      const nextOwnerId = remaining[0].id;
+      store.groupMembers = store.groupMembers.map((gm) =>
+        gm.id === nextOwnerId ? { ...gm, role: 'owner' } : gm
+      );
+    }
+
+    store.groupMembers = store.groupMembers.filter(
+      (gm) => !(gm.group_id === groupId && gm.user_id === targetUserId)
+    );
+    writeDemoStore(store);
+    return;
+  }
+
+  // 1. Prefer atomic SECURITY DEFINER RPC when available
+  const { error: rpcError } = await supabase.rpc('leave_or_remove_group_member', {
+    _group_id: groupId,
+    _target_user_id: targetUserId,
+  });
+
+  if (!rpcError) {
+    return;
+  }
+
+  // 2. Client-side fallback if the SQL snippet hasn't been applied yet
+  const { data: currentMembers } = await supabase
+    .from('group_members')
+    .select('*')
+    .eq('group_id', groupId)
+    .order('joined_at', { ascending: true });
+
+  const list = (currentMembers ?? []) as GroupMember[];
+  const target = list.find((m) => m.user_id === targetUserId);
+  const remaining = list.filter((m) => m.user_id !== targetUserId);
+
+  if (
+    target?.role === 'owner' &&
+    remaining.length > 0 &&
+    !remaining.some((m) => m.role === 'owner')
+  ) {
+    await supabase
+      .from('group_members')
+      .update({ role: 'owner' })
+      .eq('id', remaining[0].id);
+  }
+
+  const { error: delErr } = await supabase
+    .from('group_members')
+    .delete()
+    .eq('group_id', groupId)
+    .eq('user_id', targetUserId);
+
+  if (delErr) throw new Error(delErr.message);
 }
 
 export async function saveExpenseRecord(
@@ -912,9 +1160,10 @@ export async function saveExpenseRecord(
       if (payload.recurring?.enabled) {
         recurringId = randomId();
         const start = payload.recurring.startDate || payload.expenseDate;
-        const isFirstTodayOrPast = start <= today;
-        occurrenceDate = isFirstTodayOrPast ? start : null;
-        const nextOcc = isFirstTodayOrPast
+        const matchesInitialExpenseDate =
+          start <= today || payload.expenseDate === start;
+        occurrenceDate = matchesInitialExpenseDate ? start : null;
+        const nextOcc = matchesInitialExpenseDate
           ? advanceDateByFrequency(start, payload.recurring.frequency)
           : start;
 
@@ -936,7 +1185,7 @@ export async function saveExpenseRecord(
           start_date: start,
           end_date: payload.recurring.endDate,
           next_occurrence_date: nextOcc,
-          last_generated_date: isFirstTodayOrPast ? today : null,
+          last_generated_date: matchesInitialExpenseDate ? today : null,
           is_active: true,
           created_at: now,
         });
@@ -1009,9 +1258,10 @@ export async function saveExpenseRecord(
 
   if (payload.recurring?.enabled) {
     const start = payload.recurring.startDate || payload.expenseDate;
-    const isFirstTodayOrPast = start <= today;
-    occurrenceDate = isFirstTodayOrPast ? start : null;
-    const nextOcc = isFirstTodayOrPast
+    const matchesInitialExpenseDate =
+      start <= today || payload.expenseDate === start;
+    occurrenceDate = matchesInitialExpenseDate ? start : null;
+    const nextOcc = matchesInitialExpenseDate
       ? advanceDateByFrequency(start, payload.recurring.frequency)
       : start;
 
@@ -1034,7 +1284,7 @@ export async function saveExpenseRecord(
         start_date: start,
         end_date: payload.recurring.endDate,
         next_occurrence_date: nextOcc,
-        last_generated_date: isFirstTodayOrPast ? today : null,
+        last_generated_date: matchesInitialExpenseDate ? today : null,
         is_active: true,
       })
       .select('id')
@@ -1148,6 +1398,58 @@ export async function createSettlementRecord(
   if (error) throw new Error(error.message);
 }
 
+export async function updateSettlementRecord(
+  params: {
+    id: string;
+    fromUserId: string;
+    toUserId: string;
+    amount: number;
+    currency: string;
+    exchangeRate: number;
+    baseAmount: number;
+    settledAt: string;
+    notes: string;
+  },
+  isDemo: boolean
+): Promise<void> {
+  if (isDemo) {
+    const store = readDemoStore();
+    store.settlements = store.settlements.map((s) =>
+      s.id === params.id
+        ? {
+            ...s,
+            from_user_id: params.fromUserId,
+            to_user_id: params.toUserId,
+            amount: params.amount,
+            currency: params.currency,
+            exchange_rate: params.exchangeRate,
+            base_amount: params.baseAmount,
+            settled_at: params.settledAt,
+            notes: params.notes,
+          }
+        : s
+    );
+    writeDemoStore(store);
+    return;
+  }
+
+  const { error } = await supabase
+    .from('settlements')
+    .update({
+      from_user_id: params.fromUserId,
+      to_user_id: params.toUserId,
+      amount: params.amount,
+      currency: params.currency,
+      exchange_rate: params.exchangeRate,
+      base_amount: params.baseAmount,
+      settled_at: params.settledAt,
+      notes: params.notes,
+    })
+    .eq('id', params.id);
+
+  if (error) throw new Error(error.message);
+}
+
 export async function deleteSettlementRecord(settlementId: string, isDemo: boolean): Promise<void> {
   if (isDemo) {
     const store = readDemoStore();
@@ -1158,6 +1460,128 @@ export async function deleteSettlementRecord(settlementId: string, isDemo: boole
 
   const { error } = await supabase.from('settlements').delete().eq('id', settlementId);
   if (error) throw new Error(error.message);
+}
+
+export async function saveRecurringRuleRecord(
+  payload: SaveRecurringRulePayload,
+  isDemo: boolean
+): Promise<void> {
+  const effectiveStart =
+    payload.startDate <= payload.nextOccurrenceDate
+      ? payload.startDate
+      : payload.nextOccurrenceDate;
+  const shouldBeActive =
+    !payload.endDate || payload.nextOccurrenceDate <= payload.endDate;
+
+  if (isDemo) {
+    const store = readDemoStore();
+    if (payload.id) {
+      store.recurringExpenses = store.recurringExpenses.map((r) =>
+        r.id === payload.id
+          ? {
+              ...r,
+              paid_by: payload.paidBy,
+              title: payload.title,
+              notes: payload.notes,
+              category: payload.category,
+              amount: payload.amount,
+              currency: payload.currency,
+              exchange_rate: payload.exchangeRate,
+              base_amount: payload.baseAmount,
+              split_method: payload.splitMethod,
+              splits_template: payload.splitsTemplate,
+              frequency: payload.frequency,
+              start_date: effectiveStart,
+              end_date: payload.endDate,
+              next_occurrence_date: payload.nextOccurrenceDate,
+              is_active: shouldBeActive ? r.is_active : false,
+            }
+          : r
+      );
+    } else {
+      store.recurringExpenses.unshift({
+        id: randomId(),
+        group_id: payload.groupId,
+        created_by: payload.createdBy,
+        paid_by: payload.paidBy,
+        title: payload.title,
+        notes: payload.notes,
+        category: payload.category,
+        amount: payload.amount,
+        currency: payload.currency,
+        exchange_rate: payload.exchangeRate,
+        base_amount: payload.baseAmount,
+        split_method: payload.splitMethod,
+        splits_template: payload.splitsTemplate,
+        frequency: payload.frequency,
+        start_date: effectiveStart,
+        end_date: payload.endDate,
+        next_occurrence_date: payload.nextOccurrenceDate,
+        last_generated_date: null,
+        is_active: shouldBeActive,
+        created_at: new Date().toISOString(),
+      });
+    }
+    writeDemoStore(store);
+    if (!payload.id) {
+      await syncDueRecurringExpenses(payload.groupId, true);
+    }
+    return;
+  }
+
+  if (payload.id) {
+    const updateBody: Record<string, unknown> = {
+      paid_by: payload.paidBy,
+      title: payload.title,
+      notes: payload.notes,
+      category: payload.category,
+      amount: payload.amount,
+      currency: payload.currency,
+      exchange_rate: payload.exchangeRate,
+      base_amount: payload.baseAmount,
+      split_method: payload.splitMethod,
+      splits_template: payload.splitsTemplate,
+      frequency: payload.frequency,
+      start_date: effectiveStart,
+      end_date: payload.endDate,
+      next_occurrence_date: payload.nextOccurrenceDate,
+    };
+    if (!shouldBeActive) {
+      updateBody.is_active = false;
+    }
+
+    const { error } = await supabase
+      .from('recurring_expenses')
+      .update(updateBody)
+      .eq('id', payload.id);
+
+    if (error) throw new Error(error.message);
+    return;
+  }
+
+  const { error } = await supabase.from('recurring_expenses').insert({
+    group_id: payload.groupId,
+    created_by: payload.createdBy,
+    paid_by: payload.paidBy,
+    title: payload.title,
+    notes: payload.notes,
+    category: payload.category,
+    amount: payload.amount,
+    currency: payload.currency,
+    exchange_rate: payload.exchangeRate,
+    base_amount: payload.baseAmount,
+    split_method: payload.splitMethod,
+    splits_template: payload.splitsTemplate,
+    frequency: payload.frequency,
+    start_date: effectiveStart,
+    end_date: payload.endDate,
+    next_occurrence_date: payload.nextOccurrenceDate,
+    last_generated_date: null,
+    is_active: shouldBeActive,
+  });
+
+  if (error) throw new Error(error.message);
+  await syncDueRecurringExpenses(payload.groupId, false);
 }
 
 export async function toggleRecurringRule(
@@ -1473,6 +1897,11 @@ export function subscribeToGroupRealtime(
 
   const channel = supabase
     .channel(`equisplit-group-${groupId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'groups', filter: `id=eq.${groupId}` },
+      () => onSyncNeeded()
+    )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'expenses', filter: `group_id=eq.${groupId}` },

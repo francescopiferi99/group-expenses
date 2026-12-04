@@ -1,13 +1,14 @@
 import React from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { ArrowRightIcon, CheckIcon, HandshakeSettleIcon } from '../../icons/Icons';
-import type { GroupMember, MemberBalance, SimplifiedDebt } from '../../types/models';
+import type { GroupMember, MemberBalance, Profile, SimplifiedDebt } from '../../types/models';
 import { formatCurrency } from '../../utils/currency';
 import { Avatar } from '../common/Avatar';
 
 interface BalancesTabProps {
   baseCurrency: string;
   members: GroupMember[];
+  historicalProfiles?: Record<string, Profile>;
   balances: MemberBalance[];
   simplifiedDebts: SimplifiedDebt[];
   onTriggerSettle: (debt?: SimplifiedDebt) => void;
@@ -16,6 +17,7 @@ interface BalancesTabProps {
 export const BalancesTab: React.FC<BalancesTabProps> = ({
   baseCurrency,
   members,
+  historicalProfiles = {},
   balances,
   simplifiedDebts,
   onTriggerSettle,
@@ -23,9 +25,19 @@ export const BalancesTab: React.FC<BalancesTabProps> = ({
   const { t, language, formatText } = useI18n();
   const locale = language === 'it' ? 'it-IT' : 'en-US';
 
+  const activeMemberIds = new Set(members.map((m) => m.user_id));
   const getMember = (userId: string) => members.find((m) => m.user_id === userId);
-  const cleanName = (raw?: string) => raw?.replace(/\(.*?\)/g, '').trim() ?? 'Member';
-  const maxAbsBalance = Math.max(1, ...balances.map((b) => Math.abs(b.netBalance)));
+  const getAvatar = (userId: string) =>
+    getMember(userId)?.profile?.avatar_url ?? historicalProfiles[userId]?.avatar_url;
+  const getName = (userId: string) => {
+    const raw =
+      getMember(userId)?.profile?.full_name ?? historicalProfiles[userId]?.full_name;
+    return raw?.replace(/\(.*?\)/g, '').trim() || 'Member';
+  };
+  const visibleBalances = balances.filter(
+    (b) => activeMemberIds.has(b.userId) || Math.abs(b.netBalance) > 0.005
+  );
+  const maxAbsBalance = Math.max(1, ...visibleBalances.map((b) => Math.abs(b.netBalance)));
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -46,10 +58,8 @@ export const BalancesTab: React.FC<BalancesTabProps> = ({
         ) : (
           <div className="card list-divide overflow-hidden">
             {simplifiedDebts.map((debt, idx) => {
-              const debtor = getMember(debt.fromUserId);
-              const creditor = getMember(debt.toUserId);
-              const debtorName = cleanName(debtor?.profile?.full_name);
-              const creditorName = cleanName(creditor?.profile?.full_name);
+              const debtorName = getName(debt.fromUserId);
+              const creditorName = getName(debt.toUserId);
 
               return (
                 <div
@@ -59,7 +69,7 @@ export const BalancesTab: React.FC<BalancesTabProps> = ({
                   <div className="flex items-center gap-3 min-w-0">
                     <Avatar
                       name={debtorName}
-                      avatarUrl={debtor?.profile?.avatar_url}
+                      avatarUrl={getAvatar(debt.fromUserId)}
                       size="sm"
                     />
                     <div className="min-w-0">
@@ -101,9 +111,8 @@ export const BalancesTab: React.FC<BalancesTabProps> = ({
         </h2>
 
         <div className="card list-divide overflow-hidden">
-          {balances.map((b) => {
-            const member = getMember(b.userId);
-            const name = cleanName(member?.profile?.full_name);
+          {visibleBalances.map((b) => {
+            const name = getName(b.userId);
             const isPositive = b.netBalance > 0.005;
             const isNegative = b.netBalance < -0.005;
             const barWidthPct = Math.min(100, (Math.abs(b.netBalance) / maxAbsBalance) * 100);
@@ -114,7 +123,7 @@ export const BalancesTab: React.FC<BalancesTabProps> = ({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Avatar
                       name={name}
-                      avatarUrl={member?.profile?.avatar_url}
+                      avatarUrl={getAvatar(b.userId)}
                       size="sm"
                     />
                     <div className="min-w-0">

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
-import { ArrowRightIcon } from '../../icons/Icons';
-import type { GroupMember } from '../../types/models';
+import { ArrowRightIcon, CurrencyExchangeIcon } from '../../icons/Icons';
+import type { GroupMember, Settlement } from '../../types/models';
 import {
   fetchExchangeRate,
   formatCurrency,
@@ -17,10 +17,12 @@ interface SettleUpModalProps {
   onClose: () => void;
   baseCurrency: string;
   members: GroupMember[];
+  editingSettlement?: Settlement | null;
   initialFromUserId?: string;
   initialToUserId?: string;
   initialAmount?: number;
   onConfirm: (params: {
+    id?: string;
     fromUserId: string;
     toUserId: string;
     amount: number;
@@ -37,19 +39,22 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
   onClose,
   baseCurrency,
   members,
+  editingSettlement,
   initialFromUserId,
   initialToUserId,
   initialAmount,
   onConfirm,
 }) => {
-  const { t, language } = useI18n();
+  const { t, language, formatText } = useI18n();
   const locale = language === 'it' ? 'it-IT' : 'en-US';
 
   const [fromUserId, setFromUserId] = useState('');
   const [toUserId, setToUserId] = useState('');
   const [amountStr, setAmountStr] = useState('');
   const [currency, setCurrency] = useState(baseCurrency);
-  const [exchangeRate, setExchangeRate] = useState(1);
+  const [exchangeRateStr, setExchangeRateStr] = useState('1');
+  const [manualRate, setManualRate] = useState(false);
+  const [fetchingRate, setFetchingRate] = useState(false);
   const [settledAt, setSettledAt] = useState(getTodayIsoDate());
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -58,6 +63,19 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setError(null);
+
+    if (editingSettlement) {
+      setFromUserId(editingSettlement.from_user_id);
+      setToUserId(editingSettlement.to_user_id);
+      setAmountStr(String(editingSettlement.amount));
+      setCurrency(editingSettlement.currency);
+      setExchangeRateStr(String(editingSettlement.exchange_rate));
+      setManualRate(editingSettlement.currency !== baseCurrency);
+      setSettledAt(editingSettlement.settled_at);
+      setNotes(editingSettlement.notes ?? '');
+      return;
+    }
+
     const defaultFrom = initialFromUserId ?? members[0]?.user_id ?? '';
     const defaultTo =
       initialToUserId ??
@@ -69,29 +87,47 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
     setToUserId(defaultTo);
     setAmountStr(initialAmount && initialAmount > 0 ? initialAmount.toFixed(2) : '');
     setCurrency(baseCurrency);
-    setExchangeRate(1);
+    setExchangeRateStr('1');
+    setManualRate(false);
     setSettledAt(getTodayIsoDate());
     setNotes('');
-  }, [open, initialFromUserId, initialToUserId, initialAmount, baseCurrency, members]);
+  }, [
+    open,
+    editingSettlement,
+    initialFromUserId,
+    initialToUserId,
+    initialAmount,
+    baseCurrency,
+    members,
+  ]);
 
   useEffect(() => {
     if (!open) return;
     if (currency === baseCurrency) {
-      setExchangeRate(1);
+      setExchangeRateStr('1');
+      setManualRate(false);
       return;
     }
+    if (manualRate) return;
+
     let active = true;
+    setFetchingRate(true);
     void fetchExchangeRate(currency, baseCurrency).then((res) => {
-      if (active) setExchangeRate(res.rate);
+      if (active) {
+        setExchangeRateStr(String(res.rate));
+        setFetchingRate(false);
+      }
     });
     return () => {
       active = false;
     };
-  }, [open, currency, baseCurrency]);
+  }, [open, currency, baseCurrency, manualRate]);
 
   const fromMember = members.find((m) => m.user_id === fromUserId);
   const toMember = members.find((m) => m.user_id === toUserId);
   const numericAmount = Math.max(0, parseFloat(amountStr) || 0);
+  const exchangeRate =
+    currency === baseCurrency ? 1 : Math.max(0.000001, parseFloat(exchangeRateStr) || 1);
   const baseAmount = roundMoney(numericAmount * exchangeRate);
   const cleanName = (raw?: string) => raw?.replace(/\(.*?\)/g, '').trim() ?? 'Member';
 
@@ -111,6 +147,7 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
     setSaving(true);
     try {
       await onConfirm({
+        id: editingSettlement?.id,
         fromUserId,
         toUserId,
         amount: roundMoney(numericAmount),
@@ -129,7 +166,13 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
   };
 
   return (
-    <ModalSheet open={open} onClose={onClose} title={t.balances.settleModalTitle}>
+    <ModalSheet
+      open={open}
+      onClose={onClose}
+      title={
+        editingSettlement ? t.balances.editSettleModalTitle : t.balances.settleModalTitle
+      }
+    >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         {error && (
           <div className="px-3 py-2 rounded-lg bg-negative-bg text-negative-fg text-xs font-medium">
@@ -221,7 +264,10 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
             <label className="field-label">{t.expenseModal.currencyLabel}</label>
             <select
               value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
+              onChange={(e) => {
+                setCurrency(e.target.value);
+                setManualRate(false);
+              }}
               className="input-field"
             >
               {SUPPORTED_CURRENCIES.map((c) => (
@@ -232,6 +278,58 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
             </select>
           </div>
         </div>
+
+        {currency !== baseCurrency && (
+          <div className="card-muted p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-fg">
+                <CurrencyExchangeIcon size={14} className="text-fg-muted" />
+                {fetchingRate
+                  ? t.expenseModal.fetchingRate
+                  : manualRate
+                  ? t.expenseModal.manualRateOverride
+                  : t.expenseModal.rateCached}
+              </span>
+              {manualRate && (
+                <button
+                  type="button"
+                  onClick={() => setManualRate(false)}
+                  className="text-fg underline"
+                >
+                  {t.expenseModal.resetAutoRate}
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs text-fg-muted">
+                {formatText(t.expenseModal.exchangeRateLabel, {
+                  from: currency,
+                  to: baseCurrency,
+                })}
+              </label>
+              <input
+                type="number"
+                step="0.000001"
+                min="0.000001"
+                value={exchangeRateStr}
+                onChange={(e) => {
+                  setManualRate(true);
+                  setExchangeRateStr(e.target.value);
+                }}
+                className="input-field w-28 h-8 text-xs text-right tabular-nums"
+              />
+            </div>
+
+            {numericAmount > 0 && (
+              <p className="text-xs text-fg-muted tabular-nums">
+                {formatText(t.expenseModal.convertedPreview, {
+                  amount: formatCurrency(baseAmount, baseCurrency, locale),
+                })}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -261,7 +359,9 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
             {t.group.cancel}
           </button>
           <button type="submit" disabled={saving} className="btn-primary">
-            {t.balances.recordSettlementBtn}
+            {editingSettlement
+              ? t.balances.updateSettlementBtn
+              : t.balances.recordSettlementBtn}
           </button>
         </div>
       </form>

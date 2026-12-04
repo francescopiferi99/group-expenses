@@ -8,7 +8,7 @@ import {
   RepeatRecurringIcon,
   TrashIcon,
 } from '../../icons/Icons';
-import type { Expense, GroupMember, Settlement } from '../../types/models';
+import type { Expense, GroupMember, Profile, Settlement } from '../../types/models';
 import { formatCurrency } from '../../utils/currency';
 import { Avatar } from '../common/Avatar';
 import { ModalSheet } from '../common/ModalSheet';
@@ -22,9 +22,11 @@ interface ExpenseDetailModalProps {
   onClose: () => void;
   baseCurrency: string;
   members: GroupMember[];
+  historicalProfiles?: Record<string, Profile>;
   onEditExpense: (expense: Expense) => void;
-  onDeleteExpense: (expenseId: string) => void;
-  onDeleteSettlement: (settlementId: string) => void;
+  onDeleteExpense: (expense: Expense) => void;
+  onEditSettlement: (settlement: Settlement) => void;
+  onDeleteSettlement: (settlement: Settlement) => void;
 }
 
 export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
@@ -32,8 +34,10 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
   onClose,
   baseCurrency,
   members,
+  historicalProfiles = {},
   onEditExpense,
   onDeleteExpense,
+  onEditSettlement,
   onDeleteSettlement,
 }) => {
   const { t, language, formatText } = useI18n();
@@ -42,8 +46,13 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
   if (!detail) return null;
 
   const getMember = (userId: string) => members.find((m) => m.user_id === userId);
-  const getCleanName = (userId: string) =>
-    getMember(userId)?.profile?.full_name?.replace(/\(.*?\)/g, '').trim() ?? 'Member';
+  const getAvatarUrl = (userId: string) =>
+    getMember(userId)?.profile?.avatar_url ?? historicalProfiles[userId]?.avatar_url;
+  const getCleanName = (userId: string) => {
+    const raw =
+      getMember(userId)?.profile?.full_name ?? historicalProfiles[userId]?.full_name;
+    return raw?.replace(/\(.*?\)/g, '').trim() || 'Member';
+  };
 
   const formatFullDate = (isoDate: string) => {
     const [y, m, d] = isoDate.split('-').map(Number);
@@ -63,8 +72,8 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
     const s = detail.settlement;
     const fromName = getCleanName(s.from_user_id);
     const toName = getCleanName(s.to_user_id);
-    const fromAvatar = getMember(s.from_user_id)?.profile?.avatar_url;
-    const toAvatar = getMember(s.to_user_id)?.profile?.avatar_url;
+    const fromAvatar = getAvatarUrl(s.from_user_id);
+    const toAvatar = getAvatarUrl(s.to_user_id);
 
     return (
       <ModalSheet
@@ -138,16 +147,29 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
               type="button"
               onClick={() => {
                 onClose();
-                onDeleteSettlement(s.id);
+                onDeleteSettlement(s);
               }}
               className="btn-secondary text-negative hover:text-negative"
             >
               <TrashIcon size={14} />
               <span>{t.group.delete}</span>
             </button>
-            <button type="button" onClick={onClose} className="btn-primary">
-              {t.group.close}
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={onClose} className="btn-secondary">
+                {t.group.close}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEditSettlement(s);
+                }}
+                className="btn-primary"
+              >
+                <EditPencilIcon size={14} />
+                <span>{t.group.edit}</span>
+              </button>
+            </div>
           </div>
         </div>
       </ModalSheet>
@@ -197,7 +219,7 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
       return {
         userId,
         name: getCleanName(userId),
-        avatarUrl: getMember(userId)?.profile?.avatar_url,
+        avatarUrl: getAvatarUrl(userId),
         paidOrig,
         paidBase,
         owedOrig,
@@ -295,7 +317,7 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
           <div className="card list-divide overflow-hidden tabular-nums">
             {effectivePayers.map((payer) => {
               const name = getCleanName(payer.user_id);
-              const avatarUrl = getMember(payer.user_id)?.profile?.avatar_url;
+              const avatarUrl = getAvatarUrl(payer.user_id);
               return (
                 <div
                   key={payer.user_id}
@@ -412,7 +434,7 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
             type="button"
             onClick={() => {
               onClose();
-              onDeleteExpense(exp.id);
+              onDeleteExpense(exp);
             }}
             className="btn-secondary text-negative hover:text-negative"
           >
