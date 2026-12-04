@@ -1,0 +1,167 @@
+import React, { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { useI18n } from '../../i18n/I18nContext';
+import { useTheme } from '../../themes/ThemeContext';
+import { CheckIcon, LogOutIcon, SettingsSlidersIcon, UploadFileIcon } from '../../icons/Icons';
+import { Avatar } from '../common/Avatar';
+import { SegmentedControl } from '../common/SegmentedControl';
+import type { ColorMode, Language } from '../../types/models';
+import { CategoryRulesModal } from './CategoryRulesModal';
+import { SplitwiseImportModal } from './SplitwiseImportModal';
+
+export const SettingsPage: React.FC = () => {
+  const { profile, isDemo, signOut, saveProfileChanges } = useAuth();
+  const { mode, setMode } = useTheme();
+  const { language, setLanguage, t } = useI18n();
+
+  const [displayName, setDisplayName] = useState(profile?.full_name ?? '');
+  const [savedToast, setSavedToast] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!displayName.trim()) return;
+    await saveProfileChanges({ full_name: displayName.trim() });
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 2000);
+  };
+
+  return (
+    <div className="max-w-xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-fg">
+        {t.settings.title}
+      </h1>
+
+      {/* Profile Card */}
+      {profile && (
+        <section className="card p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Avatar name={profile.full_name} avatarUrl={profile.avatar_url} size="lg" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-fg truncate">{profile.full_name}</p>
+                {profile.email && (
+                  <p className="text-xs text-fg-muted truncate">{profile.email}</p>
+                )}
+              </div>
+            </div>
+            {isDemo && (
+              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-surface-container text-fg-muted border border-border shrink-0">
+                {t.auth.demoModeBadge}
+              </span>
+            )}
+          </div>
+
+          <form onSubmit={(e) => void handleSaveName(e)} className="space-y-1.5">
+            <label className="field-label">{t.settings.displayName}</label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="input-field flex-1"
+              />
+              <button type="submit" className="btn-primary h-10 shrink-0">
+                {savedToast && <CheckIcon size={15} />}
+                <span>{savedToast ? t.settings.profileSaved : t.settings.saveProfile}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* Clean Preferences Rows */}
+      <section className="card list-divide overflow-hidden">
+        <div className="px-5 py-4 flex items-center justify-between gap-4">
+          <span className="text-sm font-medium text-fg">{t.theme.modeLabel}</span>
+          <div className="w-44">
+            <SegmentedControl<ColorMode>
+              size="sm"
+              value={mode}
+              onChange={(next) => {
+                setMode(next);
+                void saveProfileChanges({ preferred_mode: next });
+              }}
+              options={[
+                { value: 'light', label: t.theme.light },
+                { value: 'dark', label: t.theme.dark },
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="px-5 py-4 flex items-center justify-between gap-4">
+          <span className="text-sm font-medium text-fg">{t.theme.language}</span>
+          <div className="w-44">
+            <SegmentedControl<Language>
+              size="sm"
+              value={language}
+              onChange={(next) => {
+                setLanguage(next);
+                void saveProfileChanges({ preferred_language: next });
+              }}
+              options={[
+                { value: 'it', label: t.theme.italian },
+                { value: 'en', label: t.theme.english },
+              ]}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Categories & Auto-Recognition Rules + Splitwise Import */}
+      <section className="card list-divide overflow-hidden">
+        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold text-fg">{t.settings.rulesTitle}</h2>
+            <p className="text-xs text-fg-muted leading-relaxed">{t.settings.rulesDesc}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRulesOpen(true)}
+            className="btn-secondary shrink-0 self-start sm:self-center"
+          >
+            <SettingsSlidersIcon size={15} className="text-fg-muted" />
+            <span>{t.settings.rulesBtn}</span>
+          </button>
+        </div>
+
+        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold text-fg">{t.settings.splitwiseTitle}</h2>
+            <p className="text-xs text-fg-muted leading-relaxed">
+              {t.settings.splitwiseDesc}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="btn-secondary shrink-0 self-start sm:self-center"
+          >
+            <UploadFileIcon size={15} className="text-fg-muted" />
+            <span>{t.settings.splitwiseBtn}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Sign Out */}
+      {profile && (
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="btn-secondary w-full text-negative hover:text-negative"
+          >
+            <LogOutIcon size={15} />
+            <span>{t.auth.signOut}</span>
+          </button>
+        </div>
+      )}
+
+      <CategoryRulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <SplitwiseImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+    </div>
+  );
+};

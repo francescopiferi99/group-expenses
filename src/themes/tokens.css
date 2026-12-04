@@ -1,0 +1,259 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   EDITORIAL FINTECH DESIGN SYSTEM (LIGHT & DARK)
+   Warm neutral stone palette, crisp 1px hairlines, charcoal/ink actions,
+   tabular numerals, zero decorative gradients or AI clutter.
+   ========================================================================== */
+
+:root,
+html[data-mode="light"] {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --bg-canvas: #f7f7f5;
+  --surface-lowest: #ffffff;
+  --surface-low: #ffffff;
+  --surface: #ffffff;
+  --surface-container: #f0f0ec;
+  --surface-container-high: #e6e6e0;
+  --surface-container-highest: #dcdcd4;
+  --surface-elevated: #ffffff;
+
+  --text-primary: #141413;
+  --text-secondary: #5e5e5a;
+  --text-muted: #8c8c86;
+
+  --border-color: #e5e5e0;
+  --border-strong: #cccbc4;
+
+  --primary: #141413;
+  --primary-fg: #ffffff;
+  --primary-container: #ededeb;
+  --primary-container-fg: #141413;
+
+  --secondary-container: #f0f0ec;
+  --secondary-container-fg: #141413;
+
+  --positive: #15803d;
+  --positive-bg: #eefbf3;
+  --positive-fg: #166534;
+
+  --negative: #c82828;
+  --negative-bg: #fef2f2;
+  --negative-fg: #991b1b;
+
+  --warning: #a16207;
+  --warning-bg: #fef9c3;
+
+  --shadow-card: 0 1px 2px rgba(20, 20, 19, 0.03);
+  --shadow-floating: 0 12px 32px -6px rgba(20, 20, 19, 0.12), 0 2px 6px rgba(20, 20, 19, 0.06);
+  --shadow-fab: 0 6px 16px rgba(20, 20, 19, 0.18);
+}
+
+html[data-mode="dark"] {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --bg-canvas: #10100f;
+  --surface-lowest: #161615;
+  --surface-low: #171716;
+  --surface: #181816;
+  --surface-container: #21211e;
+  --surface-container-high: #2a2a26;
+  --surface-container-highest: #343430;
+  --surface-elevated: #1e1e1c;
+
+  --text-primary: #f3f3ef;
+  --text-secondary: #9b9b94;
+  --text-muted: #6b6b65;
+
+  --border-color: #272724;
+  --border-strong: #3a3a35;
+
+  --primary: #f3f3ef;
+  --primary-fg: #141413;
+  --primary-container: #262623;
+  --primary-container-fg: #f3f3ef;
+
+  --secondary-container: #242421;
+  --secondary-container-fg: #f3f3ef;
+
+  --positive: #4ade80;
+  --positive-bg: rgba(34, 197, 94, 0.12);
+  --positive-fg: #86efac;
+
+  --negative: #f87171;
+  --negative-bg: rgba(239, 68, 68, 0.12);
+  --negative-fg: #fca5a5;
+
+  --warning: #facc15;
+  --warning-bg: rgba(234, 179, 8, 0.14);
+
+  --shadow-card: none;
+  --shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-fab: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    letter-spacing: -0.011em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+@layer components {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Crisp 1px Surface Card */
+  .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: var(--shadow-card);
+  }
+
+  .card-muted {
+    background-color: var(--surface-container);
+    border-radius: 10px;
+  }
+
+  .list-divide > * + * {
+    border-top: 1px solid var(--border-color);
+  }
+
+  /* Primary Action Button (Obsidian on light / Crisp Ivory on dark) */
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    height: 2.375rem;
+    padding: 0 0.95rem;
+    border-radius: 8px;
+    background-color: var(--primary);
+    color: var(--primary-fg);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    transition: opacity 120ms ease, transform 80ms ease;
+  }
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+  .btn-primary:active:not(:disabled) {
+    transform: translateY(0.5px);
+  }
+  .btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* Secondary Tactile Button */
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    height: 2.375rem;
+    padding: 0 0.875rem;
+    border-radius: 8px;
+    background-color: var(--surface);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.02);
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--surface-container);
+    border-color: var(--border-strong);
+  }
+  .btn-secondary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* Subtle Ghost Button */
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 2rem;
+    padding: 0 0.625rem;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .btn-ghost:hover {
+    background-color: var(--surface-container);
+    color: var(--text-primary);
+  }
+
+  /* Clean Tailored Inputs & Selects */
+  .input-field {
+    width: 100%;
+    height: 2.5rem;
+    padding: 0 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background-color: var(--surface);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+  .input-field::placeholder {
+    color: var(--text-muted);
+  }
+  .input-field:hover {
+    border-color: var(--border-strong);
+  }
+  .input-field:focus {
+    outline: none;
+    border-color: var(--text-primary);
+    box-shadow: 0 0 0 3px rgba(140, 140, 134, 0.14);
+  }
+
+  select.input-field {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238c8c86' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+  }
+
+  .field-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-bottom: 0.375rem;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

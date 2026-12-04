@@ -1,0 +1,904 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { useI18n } from '../../i18n/I18nContext';
+import { getCategoryMeta } from '../../icons/categories';
+import {
+  ArrowRightIcon,
+  ChartPieIcon,
+  CheckIcon,
+  CopyIcon,
+  EditPencilIcon,
+  HandshakeSettleIcon,
+  PlusIcon,
+  ReceiptListIcon,
+  RepeatRecurringIcon,
+  ScaleBalanceIcon,
+  ShareInviteIcon,
+  TrashIcon,
+} from '../../icons/Icons';
+import {
+  createSettlementRecord,
+  deleteExpenseRecord,
+  deleteRecurringRule,
+  deleteSettlementRecord,
+  fetchGroupBundle,
+  saveExpenseRecord,
+  subscribeToGroupRealtime,
+  syncDueRecurringExpenses,
+  toggleRecurringRule,
+  type GroupBundle,
+  type SaveExpensePayload,
+} from '../../lib/dataService';
+import type { Expense, Settlement, SimplifiedDebt } from '../../types/models';
+import { formatCurrency } from '../../utils/currency';
+import { calculateMemberBalances, simplifyDebts } from '../../utils/debtSimplifier';
+import { AnalyticsTab } from '../analytics/AnalyticsTab';
+import { BalancesTab } from '../balances/BalancesTab';
+import { SettleUpModal } from '../balances/SettleUpModal';
+import { Avatar } from '../common/Avatar';
+import { ModalSheet } from '../common/ModalSheet';
+import { ExpenseModal } from '../expenses/ExpenseModal';
+import {
+  ExpenseDetailModal,
+  type SelectedActivityDetail,
+} from '../expenses/ExpenseDetailModal';
+import { RecurringTab } from '../expenses/RecurringTab';
+
+type GroupTab = 'expenses' | 'balances' | 'analytics' | 'recurring';
+
+type ActivityItem =
+  | { kind: 'expense'; date: string; createdAt: string; expense: Expense }
+  | { kind: 'settlement'; date: string; createdAt: string; settlement: Settlement };
+
+export const GroupDetailPage: React.FC = () => {
+  const { groupId = '' } = useParams<{ groupId: string }>();
+  const { profile, isDemo } = useAuth();
+  const { t, language, formatText } = useI18n();
+  const navigate = useNavigate();
+  const locale = language === 'it' ? 'it-IT' : 'en-US';
+
+  const [bundle, setBundle] = useState<GroupBundle | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<GroupTab>('expenses');
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Modals
+  const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<SelectedActivityDetail | null>(null);
+
+  const [settleModalOpen, setSettleModalOpen] = useState(false);
+  const [prefilledDebt, setPrefilledDebt] = useState<SimplifiedDebt | undefined>(undefined);
+
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
+
+  const loadBundle = useCallback(async () => {
+    if (!groupId) return;
+    const loaded = await fetchGroupBundle(groupId, isDemo);
+    if (!loaded) {
+      navigate('/', { replace: true });
+      return;
+    }
+    setBundle(loaded);
+    setLoading(false);
+  }, [groupId, isDemo, navigate]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function initGroup() {
+      if (!groupId) return;
+      setLoading(true);
+      try {
+        const generated = await syncDueRecurringExpenses(groupId, isDemo);
+        if (mounted && generated > 0) {
+          setToast(formatText(t.recurring.generatedToast, { count: generated }));
+          setTimeout(() => {
+            if (mounted) setToast(null);
+          }, 4000);
+        }
+      } catch {
+        // non-blocking
+      }
+      if (mounted) {
+        await loadBundle();
+      }
+    }
+
+    void initGroup();
+
+    const unsubscribe = subscribeToGroupRealtime(groupId, isDemo, () => {
+      void loadBundle();
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [groupId, isDemo, loadBundle, formatText, t.recurring.generatedToast]);
+
+  const balances = useMemo(() => {
+    if (!bundle) return [];
+    return calculateMemberBalances(
+      bundle.members.map((m) => m.user_id),
+      bundle.expenses,
+      bundle.settlements
+    );
+  }, [bundle]);
+
+  const simplifiedDebts = useMemo(() => simplifyDebts(balances), [balances]);
+
+  const myBalance = useMemo(() => {
+    if (!profile) return 0;
+    return balances.find((b) => b.userId === profile.id)?.netBalance ?? 0;
+  }, [balances, profile]);
+
+  const headerDebts = useMemo(() => {
+    if (!profile) return simplifiedDebts;
+    const mine = simplifiedDebts.filter(
+      (d) => d.fromUserId === profile.id || d.toUserId === profile.id
+    );
+    return mine.length > 0 ? mine : simplifiedDebts;
+  }, [simplifiedDebts, profile]);
+
+  const groupedActivity = useMemo(() => {
+    if (!bundle) return [];
+    const expItems: ActivityItem[] = bundle.expenses.map((expense) => ({
+      kind: 'expense',
+      date: expense.expense_date,
+      createdAt: expense.created_at,
+      expense,
+    }));
+    const setItems: ActivityItem[] = bundle.settlements.map((settlement) => ({
+      kind: 'settlement',
+      date: settlement.settled_at,
+      createdAt: settlement.created_at,
+      settlement,
+    }));
+    const sorted = [...expItems, ...setItems].sort(
+      (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
+    );
+
+    const sections: { date: string; items: ActivityItem[] }[] = [];
+    for (const item of sorted) {
+      const last = sections[sections.length - 1];
+      if (last && last.date === item.date) {
+        last.items.push(item);
+      } else {
+        sections.push({ date: item.date, items: [item] });
+      }
+    }
+    return sections;
+  }, [bundle]);
+
+  const formatDateHeader = (isoDate: string) => {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    if (!y || !m || !d) return isoDate;
+    const dateObj = new Date(y, m - 1, d);
+    return new Intl.DateTimeFormat(locale, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(dateObj);
+  };
+
+  if (loading || !bundle || !profile) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-5">
+        <div className="h-14 rounded-xl bg-surface border border-border animate-pulse" />
+        <div className="h-64 rounded-xl bg-surface border border-border animate-pulse" />
+      </div>
+    );
+  }
+
+  const { group, members, expenses, recurringExpenses } = bundle;
+  const getMemberName = (uid: string) =>
+    members.find((m) => m.user_id === uid)?.profile?.full_name?.replace(/\(.*?\)/g, '').trim() ??
+    'Member';
+
+  const shareableLink = `${window.location.origin}${window.location.pathname}#/join/${group.invite_code}`;
+
+  const handleCopy = async (type: 'code' | 'link', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(type);
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveExpense = async (payload: SaveExpensePayload) => {
+    await saveExpenseRecord(payload, isDemo);
+    await loadBundle();
+  };
+
+  const handleDeleteExpense = async (expenseId: string) => {
+    if (!window.confirm(t.group.deleteConfirm)) return;
+    await deleteExpenseRecord(expenseId, isDemo);
+    await loadBundle();
+  };
+
+  const handleCreateSettlement = async (params: {
+    fromUserId: string;
+    toUserId: string;
+    amount: number;
+    currency: string;
+    exchangeRate: number;
+    baseAmount: number;
+    settledAt: string;
+    notes: string;
+  }) => {
+    await createSettlementRecord(
+      {
+        groupId: group.id,
+        createdBy: profile.id,
+        ...params,
+      },
+      isDemo
+    );
+    await loadBundle();
+  };
+
+  const handleDeleteSettlement = async (settlementId: string) => {
+    if (!window.confirm(t.group.deleteConfirm)) return;
+    await deleteSettlementRecord(settlementId, isDemo);
+    await loadBundle();
+  };
+
+  const openSettleWithDebt = (debt?: SimplifiedDebt) => {
+    if (debt) {
+      setPrefilledDebt(debt);
+    } else {
+      const myFirstDebt =
+        simplifiedDebts.find((d) => d.fromUserId === profile.id) ??
+        simplifiedDebts.find((d) => d.toUserId === profile.id) ??
+        simplifiedDebts[0];
+      setPrefilledDebt(myFirstDebt);
+    }
+    setSettleModalOpen(true);
+  };
+
+  const navItems: {
+    id: GroupTab;
+    label: string;
+    count?: number;
+    Icon: React.FC<{ size?: number; className?: string }>;
+  }[] = [
+    { id: 'expenses', label: t.nav.expenses, count: expenses.length, Icon: ReceiptListIcon },
+    { id: 'balances', label: t.nav.balances, Icon: ScaleBalanceIcon },
+    { id: 'analytics', label: t.nav.analytics, Icon: ChartPieIcon },
+    {
+      id: 'recurring',
+      label: t.nav.recurring,
+      count: recurringExpenses.length || undefined,
+      Icon: RepeatRecurringIcon,
+    },
+  ];
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pb-16 space-y-6">
+      {toast && (
+        <div className="card px-4 py-2.5 flex items-center justify-between text-xs font-medium text-fg">
+          <span>{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-fg-muted hover:text-fg ml-4"
+          >
+            OK
+          </button>
+        </div>
+      )}
+
+      {/* Group Title & Grounded Action Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <Avatar name={group.name} shape="square" size="lg" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-fg truncate">
+                {group.name}
+              </h1>
+              <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-surface-container text-fg-muted border border-border">
+                {group.base_currency}
+              </span>
+            </div>
+            {group.description && (
+              <p className="text-xs text-fg-muted mt-0.5 line-clamp-1">{group.description}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setInviteModalOpen(true)}
+            className="btn-secondary"
+          >
+            <ShareInviteIcon size={14} className="text-fg-muted" />
+            <span>{t.group.invite}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openSettleWithDebt(undefined)}
+            className="btn-secondary"
+          >
+            <HandshakeSettleIcon size={14} className="text-fg-muted" />
+            <span>{t.group.settleUp}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingExpense(null);
+              setExpenseModalOpen(true);
+            }}
+            className="hidden sm:inline-flex btn-primary"
+          >
+            <PlusIcon size={15} />
+            <span>{t.group.addExpense}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Compact Side-by-Side Balance & Repayments Widget (Mobile & Desktop) */}
+      <div className="card px-3.5 sm:px-5 py-3 flex items-center gap-3.5 sm:gap-6 tabular-nums">
+        {/* Left: Personal Net Balance */}
+        <div className="pr-3.5 sm:pr-6 border-r border-border shrink-0 self-stretch flex flex-col justify-center">
+          <div className="text-[11px] sm:text-xs text-fg-muted whitespace-nowrap">
+            {myBalance > 0.005
+              ? t.dashboard.youAreOwed
+              : myBalance < -0.005
+              ? t.dashboard.youOwe
+              : t.nav.balances}
+          </div>
+          <div
+            className={`text-lg sm:text-2xl font-semibold tracking-[-0.02em] mt-0.5 whitespace-nowrap ${
+              myBalance > 0.005
+                ? 'text-positive'
+                : myBalance < -0.005
+                ? 'text-negative'
+                : 'text-fg'
+            }`}
+          >
+            {myBalance > 0.005
+              ? `+${formatCurrency(myBalance, group.base_currency, locale)}`
+              : myBalance < -0.005
+              ? `−${formatCurrency(Math.abs(myBalance), group.base_currency, locale)}`
+              : t.dashboard.settledUp}
+          </div>
+        </div>
+
+        {/* Right: Directly Adjacent Counterparty Breakdown */}
+        <div className="flex-1 min-w-0">
+          {headerDebts.length === 0 ? (
+            <p className="text-xs text-fg-muted">{t.balances.allSettledDesc}</p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5">
+              {headerDebts.map((debt, i) => {
+                const involvesMe =
+                  debt.toUserId === profile.id || debt.fromUserId === profile.id;
+                const counterpartId =
+                  debt.toUserId === profile.id ? debt.fromUserId : debt.toUserId;
+                const counterpartMember = members.find((m) => m.user_id === counterpartId);
+                const fromMember = members.find((m) => m.user_id === debt.fromUserId);
+
+                return (
+                  <div
+                    key={`${debt.fromUserId}-${debt.toUserId}-${i}`}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    {involvesMe ? (
+                      <div className="flex items-center gap-1.5 min-w-0 text-fg">
+                        <Avatar
+                          name={getMemberName(counterpartId)}
+                          avatarUrl={counterpartMember?.profile?.avatar_url}
+                          size="xs"
+                        />
+                        <span className="font-medium truncate">
+                          {getMemberName(counterpartId).split(' ')[0]}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 min-w-0 text-fg">
+                        <Avatar
+                          name={getMemberName(debt.fromUserId)}
+                          avatarUrl={fromMember?.profile?.avatar_url}
+                          size="xs"
+                        />
+                        <span className="font-medium truncate">
+                          {getMemberName(debt.fromUserId).split(' ')[0]}
+                        </span>
+                        <ArrowRightIcon size={11} className="text-fg-subtle shrink-0" />
+                        <span className="font-medium truncate">
+                          {getMemberName(debt.toUserId).split(' ')[0]}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      <span
+                        className={`font-semibold ${
+                          debt.toUserId === profile.id
+                            ? 'text-positive'
+                            : debt.fromUserId === profile.id
+                            ? 'text-negative'
+                            : 'text-fg'
+                        }`}
+                      >
+                        {formatCurrency(debt.amount, group.base_currency, locale)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openSettleWithDebt(debt)}
+                        className="px-2 py-0.5 rounded bg-surface-container hover:bg-surface-high border border-border text-[11px] font-medium text-fg transition-colors"
+                      >
+                        {t.balances.settleBtn}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Desktop Underline Tab Bar */}
+      <div className="hidden sm:flex items-center gap-6 border-b border-border">
+        {navItems.map(({ id, label, count }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`relative pb-3 text-sm font-medium inline-flex items-center gap-1.5 transition-colors ${
+                active ? 'text-fg' : 'text-fg-muted hover:text-fg'
+              }`}
+            >
+              <span>{label}</span>
+              {typeof count === 'number' && (
+                <span className="px-1.5 py-0.2 rounded text-[11px] bg-surface-container text-fg-muted tabular-nums">
+                  {count}
+                </span>
+              )}
+              {active && (
+                <span className="absolute bottom-0 inset-x-0 h-[2px] bg-fg rounded-full" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Main Content Area */}
+      {activeTab === 'expenses' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left 8 Cols: Chronological Ledger */}
+          <div className="lg:col-span-8 space-y-5">
+            {groupedActivity.length === 0 ? (
+              <div className="card p-10 text-center space-y-2.5">
+                <div className="w-10 h-10 rounded-lg bg-surface-container border border-border text-fg-muted flex items-center justify-center mx-auto">
+                  <ReceiptListIcon size={18} />
+                </div>
+                <h2 className="text-sm font-semibold text-fg">{t.group.noActivityTitle}</h2>
+                <p className="text-xs text-fg-muted max-w-xs mx-auto leading-relaxed">
+                  {t.group.noActivityDesc}
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingExpense(null);
+                      setExpenseModalOpen(true);
+                    }}
+                    className="btn-primary"
+                  >
+                    <PlusIcon size={15} />
+                    <span>{t.group.addExpense}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              groupedActivity.map((section) => (
+                <section key={section.date} className="space-y-2">
+                  <h2 className="text-xs font-medium text-fg-muted px-0.5 capitalize">
+                    {formatDateHeader(section.date)}
+                  </h2>
+
+                  <div className="card list-divide overflow-hidden">
+                    {section.items.map((item) => {
+                      if (item.kind === 'settlement') {
+                        const s = item.settlement;
+                        const fromName = getMemberName(s.from_user_id);
+                        const toName = getMemberName(s.to_user_id);
+                        return (
+                          <div
+                            key={`set-${s.id}`}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() =>
+                              setSelectedDetail({ kind: 'settlement', settlement: s })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedDetail({ kind: 'settlement', settlement: s });
+                              }
+                            }}
+                            className="px-4 py-3.5 flex items-center justify-between gap-3 group hover:bg-surface-container transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-lg bg-positive-bg text-positive flex items-center justify-center shrink-0">
+                                <HandshakeSettleIcon size={16} />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-fg truncate">
+                                  {formatText(t.group.paidTo, { from: fromName, to: toName })}
+                                </p>
+                                <p className="text-xs text-fg-muted truncate">
+                                  {t.group.settlementRecord}
+                                  {s.notes ? ` · ${s.notes}` : ''}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                              <div className="text-right">
+                                <p className="text-sm font-semibold text-positive">
+                                  {formatCurrency(s.base_amount, group.base_currency, locale)}
+                                </p>
+                                {s.currency !== group.base_currency && (
+                                  <p className="text-[11px] text-fg-muted">
+                                    {formatCurrency(s.amount, s.currency, locale)}
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteSettlement(s.id);
+                                }}
+                                title={t.group.delete}
+                                className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-negative hover:bg-negative-bg sm:opacity-0 sm:group-hover:opacity-100 transition-all"
+                              >
+                                <TrashIcon size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      const exp = item.expense;
+                      const cat = getCategoryMeta(exp.category);
+                      const CatIcon = cat.Icon;
+                      const payersCount =
+                        exp.splits?.filter((sp) => Number(sp.paid_amount) > 0).length ?? 1;
+                      const mySplit = exp.splits?.find((sp) => sp.user_id === profile.id);
+                      const myPaidBase = Number(mySplit?.paid_base_amount ?? 0);
+                      const myOwedBase = Number(mySplit?.owed_base_amount ?? 0);
+                      const myDelta = myPaidBase - myOwedBase;
+                      const isInvolved = myOwedBase > 0.005 || myPaidBase > 0.005;
+
+                      return (
+                        <div
+                          key={`exp-${exp.id}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() =>
+                            setSelectedDetail({ kind: 'expense', expense: exp })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedDetail({ kind: 'expense', expense: exp });
+                            }
+                          }}
+                          className="px-4 py-3.5 flex items-center justify-between gap-3 group hover:bg-surface-container transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              style={{ backgroundColor: cat.bgSoft, color: cat.color }}
+                              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                            >
+                              <CatIcon size={17} />
+                            </div>
+
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <h3 className="text-sm font-medium text-fg truncate">
+                                  {exp.title}
+                                </h3>
+                                {exp.recurring_expense_id && (
+                                  <RepeatRecurringIcon
+                                    size={12}
+                                    className="text-fg-subtle shrink-0"
+                                  />
+                                )}
+                              </div>
+
+                              <p className="text-xs text-fg-muted truncate">
+                                {exp.is_multi_payer && payersCount > 1
+                                  ? formatText(t.group.paidByMultiple, { count: payersCount })
+                                  : formatText(t.group.paidBy, {
+                                      name: getMemberName(exp.paid_by),
+                                    })}
+                                {exp.currency !== group.base_currency
+                                  ? ` · ${formatCurrency(exp.amount, exp.currency, locale)}`
+                                  : ''}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                            <div className="text-right">
+                              <div className="text-sm font-semibold text-fg">
+                                {formatCurrency(exp.base_amount, group.base_currency, locale)}
+                              </div>
+                              {myDelta > 0.005 ? (
+                                <div className="text-[11px] font-medium text-positive">
+                                  +{formatCurrency(myDelta, group.base_currency, locale)}
+                                </div>
+                              ) : myDelta < -0.005 ? (
+                                <div className="text-[11px] font-medium text-negative">
+                                  −{formatCurrency(Math.abs(myDelta), group.base_currency, locale)}
+                                </div>
+                              ) : isInvolved ? (
+                                <div className="text-[11px] text-fg-muted">
+                                  {formatText(t.group.settledShare, {
+                                    amount: formatCurrency(
+                                      myOwedBase,
+                                      group.base_currency,
+                                      locale
+                                    ),
+                                  })}
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-fg-subtle">
+                                  {t.group.notInvolved}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingExpense(exp);
+                                  setExpenseModalOpen(true);
+                                }}
+                                title={t.group.edit}
+                                className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-surface-container transition-colors"
+                              >
+                                <EditPencilIcon size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteExpense(exp.id);
+                                }}
+                                title={t.group.delete}
+                                className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-negative hover:bg-negative-bg transition-colors"
+                              >
+                                <TrashIcon size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))
+            )}
+          </div>
+
+          {/* Right 4 Cols: Contextual Group Sidebar (Members & Invite Code) */}
+          <aside className="lg:col-span-4 space-y-4">
+            {/* Members & Invite Code Card */}
+            <div className="card p-4 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-fg-muted">
+                  {t.group.membersLabel} ({members.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy('code', group.invite_code)}
+                  className="inline-flex items-center gap-1 text-xs font-mono text-fg-muted hover:text-fg transition-colors"
+                  title={t.group.copyCode}
+                >
+                  <span>{group.invite_code}</span>
+                  {copiedField === 'code' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                </button>
+              </div>
+
+              <div className="space-y-2 tabular-nums">
+                {balances.map((b) => {
+                  const m = members.find((mem) => mem.user_id === b.userId);
+                  const name = getMemberName(b.userId);
+                  return (
+                    <div key={b.userId} className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Avatar name={name} avatarUrl={m?.profile?.avatar_url} size="xs" />
+                        <span className="text-fg truncate">{name}</span>
+                      </div>
+                      <span
+                        className={`font-medium shrink-0 ${
+                          b.netBalance > 0.005
+                            ? 'text-positive'
+                            : b.netBalance < -0.005
+                            ? 'text-negative'
+                            : 'text-fg-subtle'
+                        }`}
+                      >
+                        {b.netBalance > 0.005 ? '+' : ''}
+                        {formatCurrency(b.netBalance, group.base_currency, locale)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {activeTab === 'balances' && (
+        <BalancesTab
+          baseCurrency={group.base_currency}
+          members={members}
+          balances={balances}
+          simplifiedDebts={simplifiedDebts}
+          onTriggerSettle={openSettleWithDebt}
+        />
+      )}
+
+      {activeTab === 'analytics' && (
+        <AnalyticsTab
+          baseCurrency={group.base_currency}
+          expenses={expenses}
+          members={members}
+        />
+      )}
+
+      {activeTab === 'recurring' && (
+        <RecurringTab
+          baseCurrency={group.base_currency}
+          recurringExpenses={recurringExpenses}
+          members={members}
+          onToggleActive={async (id, next) => {
+            await toggleRecurringRule(id, next, isDemo);
+            await loadBundle();
+          }}
+          onDelete={async (id) => {
+            await deleteRecurringRule(id, isDemo);
+            await loadBundle();
+          }}
+        />
+      )}
+
+      {/* Mobile Ergonomic Bottom Bar + Quick Add Expense Button */}
+      <button
+        type="button"
+        onClick={() => {
+          setEditingExpense(null);
+          setExpenseModalOpen(true);
+        }}
+        aria-label={t.group.addExpense}
+        className="sm:hidden fixed right-4 bottom-20 z-30 h-11 px-4 rounded-full bg-primary text-primary-fg shadow-fab inline-flex items-center gap-1.5 text-xs font-medium"
+      >
+        <PlusIcon size={16} />
+        <span>{t.group.addExpense}</span>
+      </button>
+
+      <nav className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface pb-safe">
+        <div className="grid grid-cols-4 h-14">
+          {navItems.map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`flex flex-col items-center justify-center gap-1 transition-colors ${
+                  active ? 'text-fg' : 'text-fg-muted'
+                }`}
+              >
+                <Icon size={18} />
+                <span className="text-[11px] font-medium">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Modals */}
+      <ExpenseDetailModal
+        detail={selectedDetail}
+        onClose={() => setSelectedDetail(null)}
+        baseCurrency={group.base_currency}
+        members={members}
+        onEditExpense={(exp) => {
+          setEditingExpense(exp);
+          setExpenseModalOpen(true);
+        }}
+        onDeleteExpense={(id) => void handleDeleteExpense(id)}
+        onDeleteSettlement={(id) => void handleDeleteSettlement(id)}
+      />
+
+      <ExpenseModal
+        open={expenseModalOpen}
+        onClose={() => {
+          setExpenseModalOpen(false);
+          setEditingExpense(null);
+        }}
+        groupId={group.id}
+        baseCurrency={group.base_currency}
+        currentUserId={profile.id}
+        members={members}
+        editingExpense={editingExpense}
+        onSave={handleSaveExpense}
+      />
+
+      <SettleUpModal
+        open={settleModalOpen}
+        onClose={() => setSettleModalOpen(false)}
+        baseCurrency={group.base_currency}
+        members={members}
+        initialFromUserId={prefilledDebt?.fromUserId}
+        initialToUserId={prefilledDebt?.toUserId}
+        initialAmount={prefilledDebt?.amount}
+        onConfirm={handleCreateSettlement}
+      />
+
+      <ModalSheet
+        open={inviteModalOpen}
+        onClose={() => setInviteModalOpen(false)}
+        title={t.group.inviteModalTitle}
+        subtitle={t.group.inviteModalDesc}
+      >
+        <div className="space-y-4">
+          <div className="card-muted p-3.5 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs text-fg-muted">{t.group.inviteCode}</p>
+              <p className="text-base font-semibold tracking-widest text-fg mt-0.5 font-mono">
+                {group.invite_code}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopy('code', group.invite_code)}
+              className="btn-secondary h-8 text-xs"
+            >
+              {copiedField === 'code' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+              <span>{copiedField === 'code' ? t.group.copied : t.group.copyCode}</span>
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <label className="field-label">{t.group.inviteLink}</label>
+            <p className="text-xs text-fg-muted break-all font-mono p-3 rounded-lg bg-surface-container border border-border">
+              {shareableLink}
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleCopy('link', shareableLink)}
+              className="btn-primary w-full"
+            >
+              {copiedField === 'link' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+              <span>{copiedField === 'link' ? t.group.copied : t.group.copyLink}</span>
+            </button>
+          </div>
+        </div>
+      </ModalSheet>
+    </div>
+  );
+};
