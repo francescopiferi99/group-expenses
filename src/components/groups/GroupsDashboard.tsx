@@ -11,13 +11,19 @@ import {
 import type { GroupWithSummary, InviteGroupPreview } from '../../types/models';
 import { formatCurrency, SUPPORTED_CURRENCIES } from '../../utils/currency';
 import {
+  BrandMarkIcon,
   ChevronRightIcon,
+  CloseIcon,
   KeyInviteIcon,
   PlusIcon,
   UsersIcon,
 } from '../../icons/Icons';
+import { usePwaInstall } from '../../utils/pwaInstall';
 import { Avatar } from '../common/Avatar';
+import { InstallAppModal } from '../common/InstallAppModal';
 import { ModalSheet } from '../common/ModalSheet';
+
+const INSTALL_BANNER_DISMISSED_KEY = 'quota_install_banner_dismissed';
 
 export const GroupsDashboard: React.FC = () => {
   const { profile, isDemo } = useAuth();
@@ -41,6 +47,35 @@ export const GroupsDashboard: React.FC = () => {
   const [preview, setPreview] = useState<InviteGroupPreview | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+
+  // PWA Install Banner & Guide Modal
+  const { isStandalone, isMobile, platform, canPromptNatively, triggerNativePrompt } =
+    usePwaInstall();
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(INSTALL_BANNER_DISMISSED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleInstallClick = async () => {
+    if (canPromptNatively) {
+      const outcome = await triggerNativePrompt();
+      if (outcome !== 'unavailable') return;
+    }
+    setInstallModalOpen(true);
+  };
+
+  const dismissInstallBanner = () => {
+    setBannerDismissed(true);
+    try {
+      localStorage.setItem(INSTALL_BANNER_DISMISSED_KEY, 'true');
+    } catch {
+      // ignore
+    }
+  };
 
   const loadGroups = useCallback(async () => {
     if (!profile) return;
@@ -133,6 +168,35 @@ export const GroupsDashboard: React.FC = () => {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Header Row with Grounded Actions */}
+      {!isStandalone && !bannerDismissed && (isMobile || canPromptNatively) && (
+        <div className="card px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandMarkIcon size={28} className="shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-fg truncate">{t.pwa.bannerTitle}</p>
+              <p className="text-[11px] text-fg-muted truncate">{t.pwa.bannerSubtitle}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleInstallClick()}
+              className="btn-primary h-8 px-3 text-xs"
+            >
+              {t.pwa.installBtn}
+            </button>
+            <button
+              type="button"
+              onClick={dismissInstallBanner}
+              aria-label={t.group.close}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-surface-container transition-colors"
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-fg">
           {t.dashboard.yourGroups}
@@ -451,6 +515,12 @@ export const GroupsDashboard: React.FC = () => {
           )}
         </div>
       </ModalSheet>
+
+      <InstallAppModal
+        open={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        platform={platform}
+      />
     </div>
   );
 };

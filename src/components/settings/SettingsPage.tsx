@@ -2,10 +2,18 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../themes/ThemeContext';
-import { CheckIcon, LogOutIcon, SettingsSlidersIcon, UploadFileIcon } from '../../icons/Icons';
-import { Avatar } from '../common/Avatar';
-import { SegmentedControl } from '../common/SegmentedControl';
+import {
+  CheckIcon,
+  DownloadAppIcon,
+  LogOutIcon,
+  SettingsSlidersIcon,
+  UploadFileIcon,
+} from '../../icons/Icons';
 import type { ColorMode, Language } from '../../types/models';
+import { usePwaInstall } from '../../utils/pwaInstall';
+import { Avatar } from '../common/Avatar';
+import { InstallAppModal } from '../common/InstallAppModal';
+import { SegmentedControl } from '../common/SegmentedControl';
 import { CategoryRulesModal } from './CategoryRulesModal';
 import { SplitwiseImportModal } from './SplitwiseImportModal';
 
@@ -13,11 +21,13 @@ export const SettingsPage: React.FC = () => {
   const { profile, isDemo, signOut, saveProfileChanges } = useAuth();
   const { mode, setMode } = useTheme();
   const { language, setLanguage, t } = useI18n();
+  const { isStandalone, platform, canPromptNatively, triggerNativePrompt } = usePwaInstall();
 
   const [displayName, setDisplayName] = useState(profile?.full_name ?? '');
   const [savedToast, setSavedToast] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,6 +35,14 @@ export const SettingsPage: React.FC = () => {
     await saveProfileChanges({ full_name: displayName.trim() });
     setSavedToast(true);
     setTimeout(() => setSavedToast(false), 2000);
+  };
+
+  const handleInstallApp = async () => {
+    if (canPromptNatively) {
+      const outcome = await triggerNativePrompt();
+      if (outcome !== 'unavailable') return;
+    }
+    setInstallModalOpen(true);
   };
 
   return (
@@ -111,8 +129,30 @@ export const SettingsPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Categories & Auto-Recognition Rules + Splitwise Import */}
+      {/* Install App, Categories/Rules & Splitwise Import */}
       <section className="card list-divide overflow-hidden">
+        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold text-fg">{t.settings.installTitle}</h2>
+            <p className="text-xs text-fg-muted leading-relaxed">{t.settings.installDesc}</p>
+          </div>
+          {isStandalone ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-positive-bg text-positive-fg text-xs font-medium shrink-0 self-start sm:self-center">
+              <CheckIcon size={13} />
+              <span>{t.settings.installedBadge}</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleInstallApp()}
+              className="btn-secondary shrink-0 self-start sm:self-center"
+            >
+              <DownloadAppIcon size={15} className="text-fg-muted" />
+              <span>{t.settings.installBtn}</span>
+            </button>
+          )}
+        </div>
+
         <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-fg">{t.settings.rulesTitle}</h2>
@@ -160,6 +200,11 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
+      <InstallAppModal
+        open={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        platform={platform}
+      />
       <CategoryRulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <SplitwiseImportModal open={importOpen} onClose={() => setImportOpen(false)} />
     </div>

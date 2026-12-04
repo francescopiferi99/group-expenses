@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import './utils/pwaInstall';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { I18nProvider } from './i18n/I18nContext';
 import { ThemeProvider } from './themes/ThemeContext';

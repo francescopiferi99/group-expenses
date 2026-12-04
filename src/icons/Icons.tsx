@@ -428,3 +428,20 @@ export const UploadFileIcon: React.FC<IconProps> = (props) => (
     <path d="M12 3v12" />
   </BaseSvg>
 );
+
+export const DownloadAppIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+    <path d="M12 7.5v6.5" />
+    <path d="m9.5 11.5 2.5 2.5 2.5-2.5" />
+    <path d="M10.5 18.5h3" />
+  </BaseSvg>
+);
+
+export const IosShareIcon: React.FC<IconProps> = (props) => (
+  <BaseSvg {...props}>
+    <path d="M12 3v11" />
+    <path d="m8.5 6.5 3.5-3.5 3.5 3.5" />
+    <path d="M6 11v7.5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V11" />
+  </BaseSvg>
+);

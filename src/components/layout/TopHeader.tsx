@@ -19,8 +19,8 @@ export const TopHeader: React.FC = () => {
     profile.full_name.replace(/\(.*?\)/g, '').trim().split(/\s+/)[0] || profile.full_name;
 
   return (
-    <header className="sticky top-0 z-40 h-14 border-b border-border bg-surface">
-      <div className="max-w-5xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-40 border-b border-border bg-surface pt-safe">
+      <div className="max-w-5xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
         {/* Left: Quota Divided-Coin Mark + Wordmark + Breadcrumb */}
         <div className="flex items-center gap-2.5 min-w-0">
           <Link to="/" className="flex items-center gap-2.5 shrink-0">

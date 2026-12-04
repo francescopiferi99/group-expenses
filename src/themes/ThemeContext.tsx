@@ -34,6 +34,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const root = document.documentElement;
     root.removeAttribute('data-design');
     root.setAttribute('data-mode', mode);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', mode === 'dark' ? '#181816' : '#ffffff');
+    }
     try {
       localStorage.setItem(MODE_STORAGE_KEY, mode);
     } catch {
