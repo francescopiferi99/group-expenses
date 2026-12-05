@@ -13,6 +13,7 @@ export default {
           high: 'var(--surface-container-high)',
           highest: 'var(--surface-container-highest)',
           elevated: 'var(--surface-elevated)',
+          glass: 'var(--surface-glass)',
         },
         fg: {
           DEFAULT: 'var(--text-primary)',
@@ -22,6 +23,9 @@ export default {
         primary: {
           DEFAULT: 'var(--primary)',
           fg: 'var(--primary-fg)',
+          hover: 'var(--primary-hover)',
+          soft: 'var(--primary-soft)',
+          border: 'var(--primary-border)',
           container: 'var(--primary-container)',
           'container-fg': 'var(--primary-container-fg)',
         },
@@ -50,6 +54,7 @@ export default {
       },
       boxShadow: {
         card: 'var(--shadow-card)',
+        'card-hover': 'var(--shadow-card-hover)',
         floating: 'var(--shadow-floating)',
         fab: 'var(--shadow-fab)',
       },

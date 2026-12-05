@@ -1,7 +1,7 @@
 // Quota Service Worker — Enables native PWA installation on Android/Chrome
 // Uses Network-First caching for same-origin static shell; never caches Supabase/API calls.
 
-const CACHE_NAME = 'quota-shell-v2';
+const CACHE_NAME = 'quota-shell-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

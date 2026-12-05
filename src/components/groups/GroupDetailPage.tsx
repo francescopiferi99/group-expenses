@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
@@ -12,6 +12,7 @@ import {
   HandshakeSettleIcon,
   PlusIcon,
   ReceiptListIcon,
+  RefreshCwIcon,
   RepeatRecurringIcon,
   ScaleBalanceIcon,
   SearchIcon,
@@ -87,8 +88,12 @@ export const GroupDetailPage: React.FC = () => {
 
   const [bundle, setBundle] = useState<GroupBundle | null>(null);
   const [loading, setLoading] = useState(true);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<GroupTab>('expenses');
   const [toast, setToast] = useState<string | null>(null);
+
+  const loadSeqRef = useRef(0);
+  const loadedGroupIdRef = useRef<string | null>(null);
 
   // Ledger filters
   const [ledgerFilters, setLedgerFilters] = useState<LedgerFiltersState>(
@@ -125,23 +130,41 @@ export const GroupDetailPage: React.FC = () => {
 
   const loadBundle = useCallback(async () => {
     if (!groupId) return;
-    const loaded = await fetchGroupBundle(groupId, isDemo);
-    if (!loaded) {
-      navigate('/', { replace: true });
-      return;
-    }
-    setBundle(loaded);
-    setSelectedDetail((prev) => {
-      if (!prev) return null;
-      if (prev.kind === 'expense') {
-        const updatedExp = loaded.expenses.find((e) => e.id === prev.expense.id);
-        return updatedExp ? { kind: 'expense', expense: updatedExp } : null;
+    const seq = ++loadSeqRef.current;
+    try {
+      const loaded = await fetchGroupBundle(groupId, isDemo);
+      if (seq !== loadSeqRef.current) return;
+      if (!loaded) {
+        navigate('/', { replace: true });
+        return;
       }
-      const updatedSet = loaded.settlements.find((s) => s.id === prev.settlement.id);
-      return updatedSet ? { kind: 'settlement', settlement: updatedSet } : null;
-    });
-    setLoading(false);
+      loadedGroupIdRef.current = groupId;
+      setBundle(loaded);
+      setSelectedDetail((prev) => {
+        if (!prev) return null;
+        if (prev.kind === 'expense') {
+          const updatedExp = loaded.expenses.find((e) => e.id === prev.expense.id);
+          return updatedExp ? { kind: 'expense', expense: updatedExp } : null;
+        }
+        const updatedSet = loaded.settlements.find((s) => s.id === prev.settlement.id);
+        return updatedSet ? { kind: 'settlement', settlement: updatedSet } : null;
+      });
+      setLoading(false);
+    } catch {
+      if (seq !== loadSeqRef.current) return;
+      setLoading(false);
+    }
   }, [groupId, isDemo, navigate]);
+
+  const handleManualRefresh = useCallback(async () => {
+    if (manualRefreshing) return;
+    setManualRefreshing(true);
+    try {
+      await loadBundle();
+    } finally {
+      setManualRefreshing(false);
+    }
+  }, [loadBundle, manualRefreshing]);
 
   useEffect(() => {
     setLedgerFilters(DEFAULT_LEDGER_FILTERS);
@@ -152,12 +175,9 @@ export const GroupDetailPage: React.FC = () => {
 
     async function initGroup() {
       if (!groupId) return;
-      setBundle((prev) => {
-        if (!prev || prev.group.id !== groupId) {
-          setLoading(true);
-        }
-        return prev;
-      });
+      if (loadedGroupIdRef.current !== groupId) {
+        setLoading(true);
+      }
       try {
         const generated = await syncDueRecurringExpenses(groupId, isDemo);
         if (mounted && generated > 0) {
@@ -343,13 +363,24 @@ export const GroupDetailPage: React.FC = () => {
   }, [allActivityItems, ledgerFilters, getMemberNameFromBundle]);
 
   const groupedActivity = useMemo(() => {
-    const sections: { date: string; items: ActivityItem[] }[] = [];
+    const sections: {
+      date: string;
+      dayExpenseBaseTotal: number;
+      items: ActivityItem[];
+    }[] = [];
     for (const item of filteredActivityItems) {
+      const addBase =
+        item.kind === 'expense' ? Number(item.expense.base_amount || 0) : 0;
       const last = sections[sections.length - 1];
       if (last && last.date === item.date) {
         last.items.push(item);
+        last.dayExpenseBaseTotal += addBase;
       } else {
-        sections.push({ date: item.date, items: [item] });
+        sections.push({
+          date: item.date,
+          dayExpenseBaseTotal: addBase,
+          items: [item],
+        });
       }
     }
     return sections;
@@ -535,12 +566,15 @@ export const GroupDetailPage: React.FC = () => {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pb-16 space-y-6">
       {toast && (
-        <div className="card px-4 py-2.5 flex items-center justify-between text-xs font-medium text-fg">
-          <span>{toast}</span>
+        <div
+          role="status"
+          className="fixed left-1/2 bottom-20 sm:bottom-6 z-50 w-[calc(100%-2rem)] max-w-sm rounded-xl bg-surface border border-border shadow-floating px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-fg animate-toast-in"
+        >
+          <span className="truncate">{toast}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
-            className="text-fg-muted hover:text-fg ml-4"
+            className="text-fg-muted hover:text-fg shrink-0"
           >
             OK
           </button>
@@ -589,6 +623,20 @@ export const GroupDetailPage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => void handleManualRefresh()}
+            disabled={manualRefreshing}
+            title={t.group.refresh}
+            aria-label={t.group.refresh}
+            className="btn-secondary px-2.5"
+          >
+            <RefreshCwIcon
+              size={15}
+              className={`text-fg-muted ${manualRefreshing ? 'animate-spin' : ''}`}
+            />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSettingsModalOpen(true)}
             title={t.groupSettings.buttonLabel}
             aria-label={t.groupSettings.buttonLabel}
@@ -611,7 +659,7 @@ export const GroupDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Compact Side-by-Side Balance & Repayments Widget (Mobile & Desktop) */}
+      {/* Compact Side-by-Side Balance & Repayments Widget */}
       <div className="card px-3.5 sm:px-5 py-3 flex items-center gap-3.5 sm:gap-6 tabular-nums">
         {/* Left: Personal Net Balance */}
         <div className="pr-3.5 sm:pr-6 border-r border-border shrink-0 self-stretch flex flex-col justify-center">
@@ -732,7 +780,7 @@ export const GroupDetailPage: React.FC = () => {
                 </span>
               )}
               {active && (
-                <span className="absolute bottom-0 inset-x-0 h-[2px] bg-fg rounded-full" />
+                <span className="absolute bottom-0 inset-x-0 h-[2px] bg-primary rounded-full" />
               )}
             </button>
           );
@@ -807,9 +855,20 @@ export const GroupDetailPage: React.FC = () => {
             ) : (
               groupedActivity.map((section) => (
                 <section key={section.date} className="space-y-2">
-                  <h2 className="text-xs font-medium text-fg-muted px-0.5 capitalize">
-                    {formatDateHeader(section.date)}
-                  </h2>
+                  <div className="flex items-center justify-between gap-2 px-1 tabular-nums">
+                    <h2 className="text-xs font-semibold text-fg-muted capitalize">
+                      {formatDateHeader(section.date)}
+                    </h2>
+                    {section.dayExpenseBaseTotal > 0.005 && (
+                      <span className="text-[11px] font-medium text-fg-subtle">
+                        {formatCurrency(
+                          section.dayExpenseBaseTotal,
+                          group.base_currency,
+                          locale
+                        )}
+                      </span>
+                    )}
+                  </div>
 
                   <div className="card list-divide overflow-hidden">
                     {section.items.map((item) => {
@@ -1161,7 +1220,7 @@ export const GroupDetailPage: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab(id)}
                 className={`flex flex-col items-center justify-center gap-1 transition-colors ${
-                  active ? 'text-fg' : 'text-fg-muted'
+                  active ? 'text-primary' : 'text-fg-muted'
                 }`}
               >
                 <Icon size={18} />

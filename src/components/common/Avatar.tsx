@@ -1,6 +1,6 @@
 import React from 'react';
 
-/* Muted, sophisticated editorial tones for user avatars */
+/* Muted editorial tones for user avatars */
 const PERSON_TONES = [
   { bg: '#2c3e50', fg: '#ffffff' },
   { bg: '#3d5a45', fg: '#ffffff' },
@@ -76,6 +76,44 @@ export const Avatar: React.FC<{
       title={name}
     >
       {getInitials(name)}
+    </div>
+  );
+};
+
+export interface AvatarStackItem {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
+}
+
+export const AvatarGroup: React.FC<{
+  items: AvatarStackItem[];
+  max?: number;
+  size?: 'xs' | 'sm';
+}> = ({ items, max = 4, size = 'xs' }) => {
+  const visible = items.slice(0, max);
+  const overflow = items.length - visible.length;
+  const overflowDims =
+    size === 'xs' ? 'w-5 h-5 text-[9px]' : 'w-7 h-7 text-[10px]';
+
+  return (
+    <div className="flex items-center -space-x-1.5 shrink-0">
+      {visible.map((item) => (
+        <Avatar
+          key={item.id}
+          name={item.name}
+          avatarUrl={item.avatarUrl}
+          size={size}
+          className="ring-2 ring-surface"
+        />
+      ))}
+      {overflow > 0 && (
+        <span
+          className={`${overflowDims} rounded-full bg-surface-container text-fg-muted font-medium flex items-center justify-center ring-2 ring-surface tabular-nums select-none`}
+        >
+          +{overflow}
+        </span>
+      )}
     </div>
   );
 };

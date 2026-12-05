@@ -58,7 +58,6 @@ export const AuthPage: React.FC = () => {
   return (
     <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-[360px] space-y-6">
-        {/* Minimal Brand Header */}
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2.5">
             <BrandMarkIcon size={28} />
@@ -74,7 +73,6 @@ export const AuthPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Auth Form Card */}
         <div className="card p-5 space-y-4">
           {error && (
             <div className="px-3 py-2 rounded-lg bg-negative-bg text-negative-fg text-xs font-medium">
@@ -138,7 +136,9 @@ export const AuthPage: React.FC = () => {
 
           <div className="relative flex items-center justify-center py-0.5">
             <div className="border-t border-border w-full" />
-            <span className="px-2.5 text-xs text-fg-subtle bg-surface">{t.auth.orContinueWith}</span>
+            <span className="px-2.5 text-xs text-fg-subtle bg-surface">
+              {t.auth.orContinueWith}
+            </span>
             <div className="border-t border-border w-full" />
           </div>
 

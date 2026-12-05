@@ -540,7 +540,10 @@ export async function fetchDashboardGroups(
     .select('*')
     .order('created_at', { ascending: false });
 
-  if (groupsErr || !groupsData || groupsData.length === 0) {
+  if (groupsErr) {
+    throw new Error(groupsErr.message);
+  }
+  if (!groupsData || groupsData.length === 0) {
     return [];
   }
 
@@ -561,6 +564,10 @@ export async function fetchDashboardGroups(
       .select('*')
       .in('group_id', groupIds),
   ]);
+
+  if (membersRes.error) throw new Error(membersRes.error.message);
+  if (expensesRes.error) throw new Error(expensesRes.error.message);
+  if (settlementsRes.error) throw new Error(settlementsRes.error.message);
 
   const allMembers = (membersRes.data ?? []) as GroupMember[];
   const allExpenses = (expensesRes.data ?? []) as Expense[];
@@ -985,8 +992,20 @@ export async function fetchGroupBundle(
       .order('created_at', { ascending: false }),
   ]);
 
-  if (groupRes.error || !groupRes.data) {
+  if (groupRes.error) {
+    throw new Error(groupRes.error.message);
+  }
+  if (!groupRes.data) {
     return null;
+  }
+  if (membersRes.error) {
+    throw new Error(membersRes.error.message);
+  }
+  if (expensesRes.error) {
+    throw new Error(expensesRes.error.message);
+  }
+  if (settlementsRes.error) {
+    throw new Error(settlementsRes.error.message);
   }
 
   const members = (membersRes.data ?? []) as GroupMember[];
@@ -1995,11 +2014,10 @@ export function subscribeToGroupRealtime(
       scheduleSync(false);
     }
   };
-  const onFocusOrOnline = () => scheduleSync(false);
+  const onOnline = () => scheduleSync(false);
 
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', onFocusOrOnline);
-  window.addEventListener('online', onFocusOrOnline);
+  window.addEventListener('online', onOnline);
 
   if (isDemo || !isSupabaseConfigured) {
     const onStorage = (e: StorageEvent) => {
@@ -2011,8 +2029,7 @@ export function subscribeToGroupRealtime(
       if (settleTimer) clearTimeout(settleTimer);
       broadcastListeners.delete(onBroadcast);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', onFocusOrOnline);
-      window.removeEventListener('online', onFocusOrOnline);
+      window.removeEventListener('online', onOnline);
       window.removeEventListener('storage', onStorage);
     };
   }
@@ -2079,8 +2096,7 @@ export function subscribeToGroupRealtime(
     clearInterval(pollInterval);
     broadcastListeners.delete(onBroadcast);
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', onFocusOrOnline);
-    window.removeEventListener('online', onFocusOrOnline);
+    window.removeEventListener('online', onOnline);
     void supabase.removeChannel(channel);
   };
 }
@@ -2115,11 +2131,10 @@ export function subscribeToDashboardRealtime(
       scheduleSync(false);
     }
   };
-  const onFocusOrOnline = () => scheduleSync(false);
+  const onOnline = () => scheduleSync(false);
 
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', onFocusOrOnline);
-  window.addEventListener('online', onFocusOrOnline);
+  window.addEventListener('online', onOnline);
 
   if (isDemo || !isSupabaseConfigured) {
     const onStorage = (e: StorageEvent) => {
@@ -2131,8 +2146,7 @@ export function subscribeToDashboardRealtime(
       if (settleTimer) clearTimeout(settleTimer);
       broadcastListeners.delete(onBroadcast);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', onFocusOrOnline);
-      window.removeEventListener('online', onFocusOrOnline);
+      window.removeEventListener('online', onOnline);
       window.removeEventListener('storage', onStorage);
     };
   }
@@ -2178,8 +2192,7 @@ export function subscribeToDashboardRealtime(
     clearInterval(pollInterval);
     broadcastListeners.delete(onBroadcast);
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', onFocusOrOnline);
-    window.removeEventListener('online', onFocusOrOnline);
+    window.removeEventListener('online', onOnline);
     void supabase.removeChannel(channel);
   };
 }

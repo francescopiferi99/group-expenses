@@ -1,7 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
+import {
+  BrandMarkIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  KeyInviteIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  UsersIcon,
+} from '../../icons/Icons';
 import {
   createNewGroup,
   fetchDashboardGroups,
@@ -11,16 +20,8 @@ import {
 } from '../../lib/dataService';
 import type { GroupWithSummary, InviteGroupPreview } from '../../types/models';
 import { formatCurrency, SUPPORTED_CURRENCIES } from '../../utils/currency';
-import {
-  BrandMarkIcon,
-  ChevronRightIcon,
-  CloseIcon,
-  KeyInviteIcon,
-  PlusIcon,
-  UsersIcon,
-} from '../../icons/Icons';
 import { usePwaInstall } from '../../utils/pwaInstall';
-import { Avatar } from '../common/Avatar';
+import { Avatar, AvatarGroup } from '../common/Avatar';
 import { InstallAppModal } from '../common/InstallAppModal';
 import { ModalSheet } from '../common/ModalSheet';
 
@@ -34,6 +35,8 @@ export const GroupsDashboard: React.FC = () => {
 
   const [groups, setGroups] = useState<GroupWithSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const loadSeqRef = useRef(0);
 
   // Create Group Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -83,16 +86,30 @@ export const GroupsDashboard: React.FC = () => {
   const loadGroups = useCallback(
     async (silent = false) => {
       if (!userId) return;
+      const seq = ++loadSeqRef.current;
       if (!silent) setLoading(true);
       try {
         const list = await fetchDashboardGroups(userId, isDemo);
+        if (seq !== loadSeqRef.current) return;
         setGroups(list);
+      } catch {
+        // Keep current dashboard list if a background refresh fails transiently
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && seq === loadSeqRef.current) setLoading(false);
       }
     },
     [userId, isDemo]
   );
+
+  const handleManualRefresh = useCallback(async () => {
+    if (manualRefreshing) return;
+    setManualRefreshing(true);
+    try {
+      await loadGroups(true);
+    } finally {
+      setManualRefreshing(false);
+    }
+  }, [loadGroups, manualRefreshing]);
 
   useEffect(() => {
     if (!userId) return;
@@ -107,7 +124,6 @@ export const GroupsDashboard: React.FC = () => {
     };
   }, [userId, isDemo, loadGroups]);
 
-  // Aggregate summary in dominant currency (defaulting to EUR or first group's currency)
   const overview = useMemo(() => {
     const primaryCurrency = groups[0]?.base_currency ?? 'EUR';
     let owedToYou = 0;
@@ -182,7 +198,6 @@ export const GroupsDashboard: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      {/* Header Row with Grounded Actions */}
       {!isStandalone && !bannerDismissed && (isMobile || canPromptNatively) && (
         <div className="card px-3.5 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -212,12 +227,27 @@ export const GroupsDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* Header Row */}
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-fg">
           {t.dashboard.yourGroups}
         </h1>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleManualRefresh()}
+            disabled={manualRefreshing}
+            title={t.group.refresh}
+            aria-label={t.group.refresh}
+            className="btn-secondary px-2.5"
+          >
+            <RefreshCwIcon
+              size={15}
+              className={`text-fg-muted ${manualRefreshing ? 'animate-spin' : ''}`}
+            />
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -242,7 +272,7 @@ export const GroupsDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Real Financial Summary Strip */}
+      {/* Clean Financial Summary Strip */}
       {!loading && groups.length > 0 && (
         <div className="card grid grid-cols-3 divide-x divide-border overflow-hidden tabular-nums">
           <div className="px-4 sm:px-5 py-3.5">
@@ -278,11 +308,14 @@ export const GroupsDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Groups Ledger List */}
+      {/* Groups List */}
       {loading ? (
         <div className="card list-divide overflow-hidden">
           {[1, 2].map((n) => (
-            <div key={n} className="h-[76px] px-5 flex items-center justify-between animate-pulse">
+            <div
+              key={n}
+              className="h-[76px] px-5 flex items-center justify-between animate-pulse"
+            >
               <div className="flex items-center gap-3.5">
                 <div className="w-9 h-9 rounded-lg bg-surface-container" />
                 <div className="space-y-2">
@@ -301,7 +334,9 @@ export const GroupsDashboard: React.FC = () => {
           </div>
           <div className="space-y-1 max-w-sm mx-auto">
             <h2 className="text-sm font-semibold text-fg">{t.dashboard.noGroupsTitle}</h2>
-            <p className="text-xs text-fg-muted leading-relaxed">{t.dashboard.noGroupsDesc}</p>
+            <p className="text-xs text-fg-muted leading-relaxed">
+              {t.dashboard.noGroupsDesc}
+            </p>
           </div>
           <div className="pt-2 flex items-center justify-center gap-2">
             <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary">
@@ -316,11 +351,12 @@ export const GroupsDashboard: React.FC = () => {
             const net = group.myNetBalance;
             const isOwed = net > 0.005;
             const owes = net < -0.005;
-            const memberNames = group.members
-              .map((m) => m.profile?.full_name?.replace(/\(.*?\)/g, '').trim().split(/\s+/)[0])
-              .filter(Boolean)
-              .slice(0, 4)
-              .join(', ');
+
+            const avatarItems = group.members.map((m) => ({
+              id: m.user_id,
+              name: m.profile?.full_name?.replace(/\(.*?\)/g, '').trim() || 'Member',
+              avatarUrl: m.profile?.avatar_url,
+            }));
 
             return (
               <Link
@@ -339,21 +375,24 @@ export const GroupsDashboard: React.FC = () => {
                         {group.base_currency}
                       </span>
                     </div>
-                    <p className="text-xs text-fg-muted truncate mt-0.5 tabular-nums">
-                      {memberNames ||
-                        (group.memberCount === 1
+                    <div className="flex items-center gap-2 mt-1 tabular-nums">
+                      {avatarItems.length > 0 && (
+                        <AvatarGroup items={avatarItems} max={4} size="xs" />
+                      )}
+                      <span className="text-xs text-fg-muted truncate">
+                        {group.totalSpendBase > 0
+                          ? `${t.dashboard.totalGroupSpend} ${formatCurrency(
+                              group.totalSpendBase,
+                              group.base_currency,
+                              locale
+                            )}`
+                          : group.memberCount === 1
                           ? t.dashboard.memberSingle
                           : formatText(t.dashboard.membersCount, {
                               count: group.memberCount,
-                            }))}
-                      {group.totalSpendBase > 0
-                        ? ` · ${t.dashboard.totalGroupSpend} ${formatCurrency(
-                            group.totalSpendBase,
-                            group.base_currency,
-                            locale
-                          )}`
-                        : ''}
-                    </p>
+                            })}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -364,7 +403,9 @@ export const GroupsDashboard: React.FC = () => {
                         <div className="text-sm font-semibold text-positive">
                           +{formatCurrency(net, group.base_currency, locale)}
                         </div>
-                        <div className="text-[11px] text-fg-muted">{t.dashboard.youAreOwed}</div>
+                        <div className="text-[11px] text-fg-muted">
+                          {t.dashboard.youAreOwed}
+                        </div>
                       </>
                     ) : owes ? (
                       <>
@@ -479,7 +520,7 @@ export const GroupsDashboard: React.FC = () => {
               <button
                 type="submit"
                 disabled={joining || !inviteInput.trim()}
-                className="btn-secondary h-10 shrink-0"
+                className="btn-secondary shrink-0"
               >
                 {t.dashboard.previewBtn}
               </button>

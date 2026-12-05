@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   CheckIcon,
@@ -68,9 +68,18 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   } | null>(null);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmDeleteGroupOpen, setConfirmDeleteGroupOpen] = useState(false);
+  const prevOpenGroupRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevOpenGroupRef.current = null;
+      return;
+    }
+    if (prevOpenGroupRef.current === group.id) {
+      return;
+    }
+    prevOpenGroupRef.current = group.id;
+
     setName(group.name);
     setDescription(group.description ?? '');
     setBaseCurrency(group.base_currency);

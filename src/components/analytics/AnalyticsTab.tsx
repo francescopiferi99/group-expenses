@@ -21,6 +21,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   const { t, language } = useI18n();
   const locale = language === 'it' ? 'it-IT' : 'en-US';
   const [range, setRange] = useState<RangeKey>('all');
+  const [activeCatId, setActiveCatId] = useState<ExpenseCategoryId | null>(null);
 
   const filteredExpenses = useMemo(() => {
     if (range === 'all') return expenses;
@@ -78,9 +79,10 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   const circumference = 2 * Math.PI * radius;
   let cumulativePct = 0;
 
+  const focusedStat = categoryStats.find((c) => c.category === activeCatId) ?? null;
+
   return (
     <div className="space-y-6">
-      {/* Compact Period Selector */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {(['7d', '30d', '90d', '365d', 'all'] as RangeKey[]).map((key) => {
           const selected = range === key;
@@ -88,7 +90,10 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             <button
               key={key}
               type="button"
-              onClick={() => setRange(key)}
+              onClick={() => {
+                setRange(key);
+                setActiveCatId(null);
+              }}
               className={`h-8 px-3 rounded-lg text-xs font-medium shrink-0 border transition-colors ${
                 selected
                   ? 'bg-primary text-primary-fg border-primary'
@@ -154,6 +159,9 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                     const strokeLen = (item.pct / 100) * circumference;
                     const strokeOffset = -(cumulativePct / 100) * circumference;
                     cumulativePct += item.pct;
+                    const isFocused = activeCatId === item.category;
+                    const isDimmed = activeCatId !== null && !isFocused;
+
                     return (
                       <circle
                         key={item.category}
@@ -162,18 +170,41 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                         r={radius}
                         fill="transparent"
                         stroke={item.meta.color}
-                        strokeWidth="16"
+                        strokeWidth={isFocused ? 18 : 16}
                         strokeDasharray={`${strokeLen} ${circumference}`}
                         strokeDashoffset={strokeOffset}
+                        onMouseEnter={() => setActiveCatId(item.category)}
+                        onMouseLeave={() => setActiveCatId(null)}
+                        onClick={() =>
+                          setActiveCatId((prev) =>
+                            prev === item.category ? null : item.category
+                          )
+                        }
+                        className={`cursor-pointer transition-opacity ${
+                          isDimmed ? 'opacity-35' : 'opacity-100'
+                        }`}
                       />
                     );
                   })}
                 </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 tabular-nums">
-                  <span className="text-[10px] text-fg-muted">{baseCurrency}</span>
-                  <span className="text-xs font-semibold text-fg truncate max-w-20">
-                    {formatCurrency(totalSpent, baseCurrency, locale)}
-                  </span>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2 tabular-nums">
+                  {focusedStat ? (
+                    <>
+                      <span className="text-[10px] text-fg-muted truncate max-w-20">
+                        {getCategoryLabel(focusedStat.category, t.categories)}
+                      </span>
+                      <span className="text-xs font-semibold text-fg truncate max-w-20">
+                        {formatCurrency(focusedStat.amount, baseCurrency, locale)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[10px] text-fg-muted">{baseCurrency}</span>
+                      <span className="text-xs font-semibold text-fg truncate max-w-20">
+                        {formatCurrency(totalSpent, baseCurrency, locale)}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -181,7 +212,17 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                 {categoryStats.map((item) => {
                   const CatIcon = item.meta.Icon;
                   return (
-                    <div key={item.category} className="space-y-1">
+                    <div
+                      key={item.category}
+                      onMouseEnter={() => setActiveCatId(item.category)}
+                      onMouseLeave={() => setActiveCatId(null)}
+                      onClick={() =>
+                        setActiveCatId((prev) =>
+                          prev === item.category ? null : item.category
+                        )
+                      }
+                      className="space-y-1 cursor-pointer"
+                    >
                       <div className="flex items-center justify-between text-xs">
                         <div className="flex items-center gap-2 text-fg font-medium">
                           <span
@@ -222,7 +263,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               <h2 className="text-sm font-semibold text-fg">{t.analytics.byMemberPaid}</h2>
               <div className="flex items-center gap-3 text-[11px] text-fg-muted">
                 <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-fg" />
+                  <span className="w-2 h-2 rounded-full bg-primary" />
                   {t.analytics.paidLegend}
                 </span>
                 <span className="flex items-center gap-1">
@@ -261,7 +302,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                       <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
                         <div
                           style={{ width: `${paidPct}%` }}
-                          className="h-full rounded-full bg-fg"
+                          className="h-full rounded-full bg-primary"
                         />
                       </div>
                       <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">

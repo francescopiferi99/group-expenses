@@ -64,15 +64,15 @@ export const SELECTABLE_CATEGORY_ICONS: Record<string, React.FC<IconProps>> = {
 };
 
 export const SELECTABLE_CATEGORY_COLORS = [
-  '#b45309',
-  '#2f6f4e',
-  '#3b5998',
-  '#5b4b8a',
-  '#9d446e',
-  '#386b7a',
-  '#a33b3b',
-  '#8c6239',
-  '#475569',
+  '#f59e0b',
+  '#10b981',
+  '#3b82f6',
+  '#8b5cf6',
+  '#ec4899',
+  '#06b6d4',
+  '#f43f5e',
+  '#eab308',
+  '#6366f1',
 ];
 
 export function hexToSoftBg(hex: string): string {
@@ -81,24 +81,24 @@ export function hexToSoftBg(hex: string): string {
     const r = Number.parseInt(cleaned.slice(0, 2), 16);
     const g = Number.parseInt(cleaned.slice(2, 4), 16);
     const b = Number.parseInt(cleaned.slice(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, 0.10)`;
+    return `rgba(${r}, ${g}, ${b}, 0.14)`;
   }
-  return 'rgba(100, 100, 94, 0.10)';
+  return 'rgba(148, 163, 184, 0.14)';
 }
 
 export const BUILTIN_EXPENSE_CATEGORIES: CategoryMeta[] = [
-  { id: 'food', color: '#b45309', bgSoft: 'rgba(180, 83, 9, 0.09)', Icon: CategoryFoodIcon },
-  { id: 'groceries', color: '#2f6f4e', bgSoft: 'rgba(47, 111, 78, 0.09)', Icon: CategoryGroceriesIcon },
-  { id: 'transport', color: '#3b5998', bgSoft: 'rgba(59, 89, 152, 0.09)', Icon: CategoryTransportIcon },
-  { id: 'accommodation', color: '#5b4b8a', bgSoft: 'rgba(91, 75, 138, 0.09)', Icon: CategoryAccommodationIcon },
-  { id: 'utilities', color: '#8c6239', bgSoft: 'rgba(140, 98, 57, 0.09)', Icon: CategoryUtilitiesIcon },
-  { id: 'entertainment', color: '#9d446e', bgSoft: 'rgba(157, 68, 110, 0.09)', Icon: CategoryEntertainmentIcon },
-  { id: 'shopping', color: '#386b7a', bgSoft: 'rgba(56, 107, 122, 0.09)', Icon: CategoryShoppingIcon },
-  { id: 'health', color: '#a33b3b', bgSoft: 'rgba(163, 59, 59, 0.09)', Icon: CategoryHealthIcon },
-  { id: 'travel', color: '#475569', bgSoft: 'rgba(71, 85, 105, 0.09)', Icon: CategoryTravelIcon },
-  { id: 'education', color: '#3d6b5e', bgSoft: 'rgba(61, 107, 94, 0.09)', Icon: CategoryEducationIcon },
-  { id: 'gifts', color: '#8b4c70', bgSoft: 'rgba(139, 76, 112, 0.09)', Icon: CategoryGiftsIcon },
-  { id: 'other', color: '#64645e', bgSoft: 'rgba(100, 100, 94, 0.09)', Icon: CategoryOtherIcon },
+  { id: 'food', color: '#f59e0b', bgSoft: 'rgba(245, 158, 11, 0.14)', Icon: CategoryFoodIcon },
+  { id: 'groceries', color: '#10b981', bgSoft: 'rgba(16, 185, 129, 0.14)', Icon: CategoryGroceriesIcon },
+  { id: 'transport', color: '#3b82f6', bgSoft: 'rgba(59, 130, 246, 0.14)', Icon: CategoryTransportIcon },
+  { id: 'accommodation', color: '#8b5cf6', bgSoft: 'rgba(139, 92, 246, 0.14)', Icon: CategoryAccommodationIcon },
+  { id: 'utilities', color: '#eab308', bgSoft: 'rgba(234, 179, 8, 0.14)', Icon: CategoryUtilitiesIcon },
+  { id: 'entertainment', color: '#ec4899', bgSoft: 'rgba(236, 72, 153, 0.14)', Icon: CategoryEntertainmentIcon },
+  { id: 'shopping', color: '#06b6d4', bgSoft: 'rgba(6, 182, 212, 0.14)', Icon: CategoryShoppingIcon },
+  { id: 'health', color: '#f43f5e', bgSoft: 'rgba(244, 63, 94, 0.14)', Icon: CategoryHealthIcon },
+  { id: 'travel', color: '#6366f1', bgSoft: 'rgba(99, 102, 241, 0.14)', Icon: CategoryTravelIcon },
+  { id: 'education', color: '#14b8a6', bgSoft: 'rgba(20, 184, 166, 0.14)', Icon: CategoryEducationIcon },
+  { id: 'gifts', color: '#d946ef', bgSoft: 'rgba(217, 70, 239, 0.14)', Icon: CategoryGiftsIcon },
+  { id: 'other', color: '#64748b', bgSoft: 'rgba(100, 116, 139, 0.15)', Icon: CategoryOtherIcon },
 ];
 
 export const EXPENSE_CATEGORIES = BUILTIN_EXPENSE_CATEGORIES;

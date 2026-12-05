@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { ArrowRightIcon, CurrencyExchangeIcon } from '../../icons/Icons';
 import type { GroupMember, Settlement } from '../../types/models';
 import {
   fetchExchangeRate,
   formatCurrency,
+  getCurrencySymbol,
   roundMoney,
-  SUPPORTED_CURRENCIES,
 } from '../../utils/currency';
 import { getTodayIsoDate } from '../../utils/recurringEngine';
 import { Avatar } from '../common/Avatar';
+import { CurrencyPicker } from '../common/CurrencyPicker';
 import { ModalSheet } from '../common/ModalSheet';
 
 interface SettleUpModalProps {
@@ -59,9 +60,22 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const prevInitKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevInitKeyRef.current = null;
+      return;
+    }
+
+    const initKey = editingSettlement
+      ? `edit:${editingSettlement.id}`
+      : `new:${initialFromUserId ?? ''}:${initialToUserId ?? ''}:${initialAmount ?? ''}`;
+    if (prevInitKeyRef.current === initKey) {
+      return;
+    }
+    prevInitKeyRef.current = initKey;
+
     setError(null);
 
     if (editingSettlement) {
@@ -172,8 +186,29 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
       title={
         editingSettlement ? t.balances.editSettleModalTitle : t.balances.settleModalTitle
       }
+      footer={
+        <div className="flex items-center justify-end gap-2.5">
+          <button type="button" onClick={onClose} className="btn-secondary flex-1 sm:flex-none">
+            {t.group.cancel}
+          </button>
+          <button
+            type="submit"
+            form="settle-modal-form"
+            disabled={saving}
+            className="btn-primary flex-[2] sm:flex-none"
+          >
+            {editingSettlement
+              ? t.balances.updateSettlementBtn
+              : t.balances.recordSettlementBtn}
+          </button>
+        </div>
+      }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form
+        id="settle-modal-form"
+        onSubmit={(e) => void handleSubmit(e)}
+        className="space-y-4"
+      >
         {error && (
           <div className="px-3 py-2 rounded-lg bg-negative-bg text-negative-fg text-xs font-medium">
             {error}
@@ -246,36 +281,36 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
         </div>
 
         <div className="grid grid-cols-12 gap-2.5">
-          <div className="col-span-8">
+          <div className="col-span-7 sm:col-span-8">
             <label className="field-label">{t.balances.amountLabel}</label>
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              required
-              value={amountStr}
-              onChange={(e) => setAmountStr(e.target.value)}
-              placeholder="0.00"
-              className="input-field tabular-nums font-semibold"
-            />
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-medium text-fg-muted pointer-events-none">
+                {getCurrencySymbol(currency)}
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                required
+                value={amountStr}
+                onChange={(e) => setAmountStr(e.target.value)}
+                placeholder="0.00"
+                className="input-field pl-9 tabular-nums font-semibold"
+              />
+            </div>
           </div>
 
-          <div className="col-span-4">
+          <div className="col-span-5 sm:col-span-4">
             <label className="field-label">{t.expenseModal.currencyLabel}</label>
-            <select
+            <CurrencyPicker
               value={currency}
-              onChange={(e) => {
-                setCurrency(e.target.value);
+              baseCurrency={baseCurrency}
+              onChange={(nextCode) => {
+                setCurrency(nextCode);
                 setManualRate(false);
               }}
-              className="input-field"
-            >
-              {SUPPORTED_CURRENCIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
+            />
           </div>
         </div>
 
@@ -310,6 +345,7 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.000001"
                 min="0.000001"
                 value={exchangeRateStr}
@@ -317,7 +353,7 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
                   setManualRate(true);
                   setExchangeRateStr(e.target.value);
                 }}
-                className="input-field w-28 h-8 text-xs text-right tabular-nums"
+                className="input-field w-28 h-9 text-right tabular-nums sm:text-xs"
               />
             </div>
 
@@ -354,16 +390,7 @@ export const SettleUpModal: React.FC<SettleUpModalProps> = ({
           </div>
         </div>
 
-        <div className="pt-1 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn-secondary">
-            {t.group.cancel}
-          </button>
-          <button type="submit" disabled={saving} className="btn-primary">
-            {editingSettlement
-              ? t.balances.updateSettlementBtn
-              : t.balances.recordSettlementBtn}
-          </button>
-        </div>
+        <div className="h-1" />
       </form>
     </ModalSheet>
   );

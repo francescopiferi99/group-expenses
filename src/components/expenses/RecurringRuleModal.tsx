@@ -19,12 +19,13 @@ import { inferCategoryFromDescription } from '../../utils/categoryClassifier';
 import {
   fetchExchangeRate,
   formatCurrency,
+  getCurrencySymbol,
   roundMoney,
-  SUPPORTED_CURRENCIES,
 } from '../../utils/currency';
 import { buildNormalizedSplits } from '../../utils/debtSimplifier';
 import { getTodayIsoDate } from '../../utils/recurringEngine';
 import { Avatar } from '../common/Avatar';
+import { CurrencyPicker } from '../common/CurrencyPicker';
 import { ModalSheet } from '../common/ModalSheet';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { CategoryRulesModal } from '../settings/CategoryRulesModal';
@@ -87,6 +88,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const prevInitKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const syncCats = () => {
@@ -111,7 +113,17 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
   }, [categoryPickerOpen]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevInitKeyRef.current = null;
+      return;
+    }
+
+    const initKey = editingRule ? `edit:${editingRule.id}` : `new:${groupId}`;
+    if (prevInitKeyRef.current === initKey) {
+      return;
+    }
+    prevInitKeyRef.current = initKey;
+
     setError(null);
     setCategoryPickerOpen(false);
 
@@ -194,7 +206,33 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
       setSplitValuesMap(defaultVals);
       setMultiPaidMap(emptyPaid);
     }
-  }, [open, editingRule, baseCurrency, currentUserId, members]);
+  }, [open, editingRule, groupId, baseCurrency, currentUserId, members]);
+
+  useEffect(() => {
+    if (!open || members.length === 0) return;
+    setIncludedMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of members) {
+        if (!(m.user_id in next)) {
+          next[m.user_id] = !editingRule;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setSplitValuesMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of members) {
+        if (!(m.user_id in next)) {
+          next[m.user_id] = splitMethod === 'shares' || splitMethod === 'equal' ? '1' : '';
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [open, members, editingRule, splitMethod]);
 
   useEffect(() => {
     if (!open) return;
@@ -402,8 +440,27 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
         onClose={onClose}
         title={editingRule ? t.recurring.editModalTitle : t.recurring.addModalTitle}
         maxWidthClass="sm:max-w-lg"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button type="button" onClick={onClose} className="btn-secondary flex-1 sm:flex-none">
+              {t.group.cancel}
+            </button>
+            <button
+              type="submit"
+              form="recurring-rule-form"
+              disabled={saving}
+              className="btn-primary flex-[2] sm:flex-none"
+            >
+              {editingRule ? t.recurring.updateRuleBtn : t.recurring.saveRuleBtn}
+            </button>
+          </div>
+        }
       >
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form
+          id="recurring-rule-form"
+          onSubmit={(e) => void handleSubmit(e)}
+          className="space-y-4"
+        >
           {error && (
             <div className="px-3 py-2 rounded-lg bg-negative-bg text-negative-fg text-xs font-medium">
               {error}
@@ -510,36 +567,36 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
 
           {/* Amount + Currency */}
           <div className="grid grid-cols-12 gap-2.5">
-            <div className="col-span-8">
+            <div className="col-span-7 sm:col-span-8">
               <label className="field-label">{t.expenseModal.amountLabel}</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                required
-                value={amountStr}
-                onChange={(e) => setAmountStr(e.target.value)}
-                placeholder="0.00"
-                className="input-field tabular-nums font-semibold"
-              />
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-medium text-fg-muted pointer-events-none">
+                  {getCurrencySymbol(currency)}
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={amountStr}
+                  onChange={(e) => setAmountStr(e.target.value)}
+                  placeholder="0.00"
+                  className="input-field pl-9 tabular-nums font-semibold"
+                />
+              </div>
             </div>
 
-            <div className="col-span-4">
+            <div className="col-span-5 sm:col-span-4">
               <label className="field-label">{t.expenseModal.currencyLabel}</label>
-              <select
+              <CurrencyPicker
                 value={currency}
-                onChange={(e) => {
-                  setCurrency(e.target.value);
+                baseCurrency={baseCurrency}
+                onChange={(nextCode) => {
+                  setCurrency(nextCode);
                   setManualRate(false);
                 }}
-                className="input-field"
-              >
-                {SUPPORTED_CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           </div>
 
@@ -575,6 +632,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.000001"
                   min="0.000001"
                   value={exchangeRateStr}
@@ -582,7 +640,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
                     setManualRate(true);
                     setExchangeRateStr(e.target.value);
                   }}
-                  className="input-field w-28 h-8 text-xs text-right tabular-nums"
+                  className="input-field w-28 h-9 text-right tabular-nums sm:text-xs"
                 />
               </div>
 
@@ -875,14 +933,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
             </div>
           </div>
 
-          <div className="pt-1 flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="btn-secondary">
-              {t.group.cancel}
-            </button>
-            <button type="submit" disabled={saving} className="btn-primary">
-              {editingRule ? t.recurring.updateRuleBtn : t.recurring.saveRuleBtn}
-            </button>
-          </div>
+          <div className="h-1" />
         </form>
       </ModalSheet>
 

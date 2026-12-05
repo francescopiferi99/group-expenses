@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useI18n } from '../../i18n/I18nContext';
 import { useAuth } from '../../context/AuthContext';
+import { useI18n } from '../../i18n/I18nContext';
 import { BrandMarkIcon } from '../../icons/Icons';
 import { Avatar } from '../common/Avatar';
 
@@ -21,7 +21,6 @@ export const TopHeader: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface pt-safe">
       <div className="max-w-5xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
-        {/* Left: Quota Divided-Coin Mark + Wordmark + Breadcrumb */}
         <div className="flex items-center gap-2.5 min-w-0">
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
             <BrandMarkIcon size={26} className="shrink-0" />
@@ -43,7 +42,6 @@ export const TopHeader: React.FC = () => {
           )}
         </div>
 
-        {/* Right: Symmetrical Avatar circle on mobile, Avatar + Name pill on sm+ */}
         <Link
           to={isSettings ? '/' : '/settings'}
           title={t.settings.title}

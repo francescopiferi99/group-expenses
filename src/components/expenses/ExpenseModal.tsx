@@ -18,13 +18,14 @@ import { inferCategoryFromDescription } from '../../utils/categoryClassifier';
 import {
   fetchExchangeRate,
   formatCurrency,
+  getCurrencySymbol,
   roundMoney,
-  SUPPORTED_CURRENCIES,
 } from '../../utils/currency';
 import { buildNormalizedSplits } from '../../utils/debtSimplifier';
 import { getTodayIsoDate } from '../../utils/recurringEngine';
 import type { SaveExpensePayload } from '../../lib/dataService';
 import { Avatar } from '../common/Avatar';
+import { CurrencyPicker } from '../common/CurrencyPicker';
 import { ModalSheet } from '../common/ModalSheet';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { CategoryRulesModal } from '../settings/CategoryRulesModal';
@@ -89,6 +90,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const prevInitKeyRef = useRef<string | null>(null);
 
   // Sync custom categories / updated rules live
   useEffect(() => {
@@ -115,7 +117,17 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   }, [categoryPickerOpen]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevInitKeyRef.current = null;
+      return;
+    }
+
+    const initKey = editingExpense ? `edit:${editingExpense.id}` : `new:${groupId}`;
+    if (prevInitKeyRef.current === initKey) {
+      return;
+    }
+    prevInitKeyRef.current = initKey;
+
     setError(null);
     setCategoryPickerOpen(false);
 
@@ -194,7 +206,34 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       setSplitValuesMap(defaultVals);
       setMultiPaidMap(emptyPaid);
     }
-  }, [open, editingExpense, baseCurrency, currentUserId, members]);
+  }, [open, editingExpense, groupId, baseCurrency, currentUserId, members]);
+
+  // If a new member joins while the modal is already open, register defaults without touching existing inputs
+  useEffect(() => {
+    if (!open || members.length === 0) return;
+    setIncludedMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of members) {
+        if (!(m.user_id in next)) {
+          next[m.user_id] = !editingExpense;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setSplitValuesMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of members) {
+        if (!(m.user_id in next)) {
+          next[m.user_id] = splitMethod === 'shares' || splitMethod === 'equal' ? '1' : '';
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [open, members, editingExpense, splitMethod]);
 
   useEffect(() => {
     if (!open) return;
@@ -415,8 +454,27 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       onClose={onClose}
       title={editingExpense ? t.expenseModal.editTitle : t.expenseModal.addTitle}
       maxWidthClass="sm:max-w-lg"
+      footer={
+        <div className="flex items-center justify-end gap-2.5">
+          <button type="button" onClick={onClose} className="btn-secondary flex-1 sm:flex-none">
+            {t.group.cancel}
+          </button>
+          <button
+            type="submit"
+            form="expense-modal-form"
+            disabled={saving}
+            className="btn-primary flex-[2] sm:flex-none"
+          >
+            {editingExpense ? t.expenseModal.updateExpense : t.expenseModal.saveExpense}
+          </button>
+        </div>
+      }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form
+        id="expense-modal-form"
+        onSubmit={(e) => void handleSubmit(e)}
+        className="space-y-4"
+      >
         {error && (
           <div className="px-3 py-2 rounded-lg bg-negative-bg text-negative-fg text-xs font-medium">
             {error}
@@ -451,9 +509,9 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 backgroundColor: activeCatMeta.bgSoft,
                 color: activeCatMeta.color,
               }}
-              className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 transition-all ${
+              className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
                 categoryPickerOpen
-                  ? 'border-fg shadow-[0_0_0_3px_rgba(140,140,134,0.16)]'
+                  ? 'border-fg'
                   : 'border-border hover:border-border-strong'
               }`}
             >
@@ -492,7 +550,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5 max-h-56 overflow-y-auto">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-56 overflow-y-auto overscroll-contain">
                 {allCategories.map((cat) => {
                   const CatIcon = cat.Icon;
                   const isSelected = category === cat.id;
@@ -506,7 +564,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                         setManualCategory(true);
                         setCategoryPickerOpen(false);
                       }}
-                      className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-left transition-colors ${
+                      className={`flex items-center gap-2 px-2 py-2 rounded-lg border text-left transition-colors ${
                         isSelected
                           ? 'border-fg bg-surface-container text-fg font-semibold'
                           : 'border-transparent hover:bg-surface-container text-fg-muted hover:text-fg'
@@ -542,39 +600,39 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
         {/* Amount + Currency + Date */}
         <div className="grid grid-cols-12 gap-2.5">
-          <div className="col-span-5">
+          <div className="col-span-7 sm:col-span-5">
             <label className="field-label">{t.expenseModal.amountLabel}</label>
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              required
-              value={amountStr}
-              onChange={(e) => setAmountStr(e.target.value)}
-              placeholder="0.00"
-              className="input-field tabular-nums font-semibold"
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-medium text-fg-muted pointer-events-none">
+                {getCurrencySymbol(currency)}
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                required
+                value={amountStr}
+                onChange={(e) => setAmountStr(e.target.value)}
+                placeholder="0.00"
+                className="input-field pl-9 tabular-nums font-semibold"
+              />
+            </div>
+          </div>
+
+          <div className="col-span-5 sm:col-span-3">
+            <label className="field-label">{t.expenseModal.currencyLabel}</label>
+            <CurrencyPicker
+              value={currency}
+              baseCurrency={baseCurrency}
+              onChange={(nextCode) => {
+                setCurrency(nextCode);
+                setManualRate(false);
+              }}
             />
           </div>
 
-          <div className="col-span-3">
-            <label className="field-label">{t.expenseModal.currencyLabel}</label>
-            <select
-              value={currency}
-              onChange={(e) => {
-                setCurrency(e.target.value);
-                setManualRate(false);
-              }}
-              className="input-field"
-            >
-              {SUPPORTED_CURRENCIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="col-span-4">
+          <div className="col-span-12 sm:col-span-4 min-w-0">
             <label className="field-label">{t.expenseModal.dateLabel}</label>
             <input
               type="date"
@@ -584,7 +642,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 setExpenseDate(e.target.value);
                 if (!editingExpense) setStartDate(e.target.value);
               }}
-              className="input-field"
+              className="input-field min-w-0"
             />
           </div>
         </div>
@@ -621,6 +679,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.000001"
                 min="0.000001"
                 value={exchangeRateStr}
@@ -628,7 +687,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                   setManualRate(true);
                   setExchangeRateStr(e.target.value);
                 }}
-                className="input-field w-28 h-8 text-xs text-right tabular-nums"
+                className="input-field w-28 h-9 text-right tabular-nums sm:text-xs"
               />
             </div>
 
@@ -681,7 +740,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                     key={m.user_id}
                     type="button"
                     onClick={() => setSinglePayerId(m.user_id)}
-                    className={`h-8 pl-1.5 pr-3 rounded-lg border inline-flex items-center gap-2 text-xs font-medium shrink-0 transition-colors ${
+                    className={`h-9 pl-1.5 pr-3 rounded-lg border inline-flex items-center gap-2 text-xs font-medium shrink-0 transition-colors ${
                       active
                         ? 'bg-primary text-primary-fg border-primary'
                         : 'bg-surface border-border text-fg hover:border-border-strong'
@@ -777,7 +836,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               return (
                 <div
                   key={m.user_id}
-                  className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                  className={`px-3.5 py-2.5 flex items-center justify-between gap-2 transition-opacity ${
                     included ? '' : 'opacity-45'
                   }`}
                 >
@@ -786,16 +845,16 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                     onClick={() =>
                       setIncludedMap((prev) => ({ ...prev, [m.user_id]: !prev[m.user_id] }))
                     }
-                    className="flex items-center gap-2.5 min-w-0 text-left"
+                    className="flex items-center gap-2.5 min-w-0 py-0.5 text-left"
                   >
                     <span
-                      className={`w-4 h-4 rounded-[4px] flex items-center justify-center border transition-colors ${
+                      className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors shrink-0 ${
                         included
                           ? 'bg-primary border-primary text-primary-fg'
                           : 'border-border-strong'
                       }`}
                     >
-                      {included && <CheckIcon size={11} />}
+                      {included && <CheckIcon size={12} />}
                     </span>
                     <Avatar name={name} avatarUrl={m.profile?.avatar_url} size="xs" />
                     <span className="text-xs font-medium text-fg truncate">{name}</span>
@@ -980,14 +1039,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
           </div>
         )}
 
-        <div className="pt-1 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn-secondary">
-            {t.group.cancel}
-          </button>
-          <button type="submit" disabled={saving} className="btn-primary">
-            {editingExpense ? t.expenseModal.updateExpense : t.expenseModal.saveExpense}
-          </button>
-        </div>
+        <div className="h-1" />
       </form>
     </ModalSheet>
     <CategoryRulesModal

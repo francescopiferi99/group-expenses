@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme } from '../../themes/ThemeContext';
 import {
   CheckIcon,
   DownloadAppIcon,
@@ -9,7 +8,8 @@ import {
   SettingsSlidersIcon,
   UploadFileIcon,
 } from '../../icons/Icons';
-import type { ColorMode, Language } from '../../types/models';
+import { ACCENT_PALETTES, useTheme } from '../../themes/ThemeContext';
+import type { AccentPaletteId, Language, ThemePreference } from '../../types/models';
 import { usePwaInstall } from '../../utils/pwaInstall';
 import { Avatar } from '../common/Avatar';
 import { InstallAppModal } from '../common/InstallAppModal';
@@ -19,7 +19,7 @@ import { SplitwiseImportModal } from './SplitwiseImportModal';
 
 export const SettingsPage: React.FC = () => {
   const { profile, isDemo, signOut, saveProfileChanges } = useAuth();
-  const { mode, setMode } = useTheme();
+  const { themePreference, setThemePreference, palette, setPalette } = useTheme();
   const { language, setLanguage, t } = useI18n();
   const { isStandalone, platform, canPromptNatively, triggerNativePrompt } = usePwaInstall();
 
@@ -43,6 +43,13 @@ export const SettingsPage: React.FC = () => {
       if (outcome !== 'unavailable') return;
     }
     setInstallModalOpen(true);
+  };
+
+  const handleThemeChange = (next: ThemePreference) => {
+    setThemePreference(next);
+    if (next === 'light' || next === 'dark') {
+      void saveProfileChanges({ preferred_mode: next });
+    }
   };
 
   return (
@@ -81,7 +88,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setDisplayName(e.target.value)}
                 className="input-field flex-1"
               />
-              <button type="submit" className="btn-primary h-10 shrink-0">
+              <button type="submit" className="btn-primary shrink-0">
                 {savedToast && <CheckIcon size={15} />}
                 <span>{savedToast ? t.settings.profileSaved : t.settings.saveProfile}</span>
               </button>
@@ -92,21 +99,50 @@ export const SettingsPage: React.FC = () => {
 
       {/* Clean Preferences Rows */}
       <section className="card list-divide overflow-hidden">
-        <div className="px-5 py-4 flex items-center justify-between gap-4">
+        <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <span className="text-sm font-medium text-fg">{t.theme.modeLabel}</span>
-          <div className="w-44">
-            <SegmentedControl<ColorMode>
+          <div className="w-full sm:w-56">
+            <SegmentedControl<ThemePreference>
               size="sm"
-              value={mode}
-              onChange={(next) => {
-                setMode(next);
-                void saveProfileChanges({ preferred_mode: next });
-              }}
+              value={themePreference}
+              onChange={handleThemeChange}
               options={[
+                { value: 'system', label: t.theme.system },
                 { value: 'light', label: t.theme.light },
                 { value: 'dark', label: t.theme.dark },
               ]}
             />
+          </div>
+        </div>
+
+        <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span className="text-sm font-medium text-fg">{t.theme.paletteLabel}</span>
+            <p className="text-xs text-fg-muted">{t.theme.palettes[palette]}</p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {ACCENT_PALETTES.map((item) => {
+              const active = palette === item.id;
+              const label = t.theme.palettes[item.id as AccentPaletteId];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPalette(item.id)}
+                  title={label}
+                  aria-label={label}
+                  style={{ background: item.swatch }}
+                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform ${
+                    active
+                      ? 'ring-2 ring-fg ring-offset-2 ring-offset-surface scale-105'
+                      : 'opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  {active && <CheckIcon size={12} className="text-white drop-shadow" />}
+                </button>
+              );
+            })}
           </div>
         </div>
 

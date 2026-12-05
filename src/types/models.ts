@@ -1,5 +1,14 @@
 export type DesignStyle = 'material3' | 'liquid-glass';
 export type ColorMode = 'light' | 'dark';
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type AccentPaletteId =
+  | 'system'
+  | 'emerald'
+  | 'indigo'
+  | 'ocean'
+  | 'amber'
+  | 'coral'
+  | 'graphite';
 export type Language = 'en' | 'it';
 
 export type SplitMethod = 'equal' | 'exact' | 'percentage' | 'shares';

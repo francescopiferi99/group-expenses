@@ -3,9 +3,9 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   EDITORIAL FINTECH DESIGN SYSTEM (LIGHT & DARK)
-   Warm neutral stone palette, crisp 1px hairlines, charcoal/ink actions,
-   tabular numerals, zero decorative gradients or AI clutter.
+   CLEAN EDITORIAL FINTECH DESIGN SYSTEM (LIGHT & DARK + ACCENT PALETTES)
+   Warm neutral stone surfaces, crisp 1px borders, restrained accent usage,
+   tabular numerals, zero decorative gradients or visual noise.
    ========================================================================== */
 
 :root,
@@ -20,6 +20,7 @@ html[data-mode="light"] {
   --surface-container-high: #e6e6e0;
   --surface-container-highest: #dcdcd4;
   --surface-elevated: #ffffff;
+  --surface-glass: #ffffff;
 
   --text-primary: #141413;
   --text-secondary: #5e5e5a;
@@ -29,7 +30,12 @@ html[data-mode="light"] {
   --border-strong: #cccbc4;
 
   --primary: #141413;
+  --primary-hover: #2c2c2a;
   --primary-fg: #ffffff;
+  --primary-soft: rgba(20, 20, 19, 0.07);
+  --primary-glow: rgba(20, 20, 19, 0.06);
+  --primary-border: rgba(20, 20, 19, 0.16);
+  --primary-ring: rgba(140, 140, 134, 0.18);
   --primary-container: #ededeb;
   --primary-container-fg: #141413;
 
@@ -48,6 +54,7 @@ html[data-mode="light"] {
   --warning-bg: #fef9c3;
 
   --shadow-card: 0 1px 2px rgba(20, 20, 19, 0.03);
+  --shadow-card-hover: 0 2px 6px rgba(20, 20, 19, 0.05);
   --shadow-floating: 0 12px 32px -6px rgba(20, 20, 19, 0.12), 0 2px 6px rgba(20, 20, 19, 0.06);
   --shadow-fab: 0 6px 16px rgba(20, 20, 19, 0.18);
 }
@@ -63,6 +70,7 @@ html[data-mode="dark"] {
   --surface-container-high: #2a2a26;
   --surface-container-highest: #343430;
   --surface-elevated: #1e1e1c;
+  --surface-glass: #181816;
 
   --text-primary: #f3f3ef;
   --text-secondary: #9b9b94;
@@ -72,7 +80,12 @@ html[data-mode="dark"] {
   --border-strong: #3a3a35;
 
   --primary: #f3f3ef;
+  --primary-hover: #dcdcd6;
   --primary-fg: #141413;
+  --primary-soft: rgba(243, 243, 239, 0.10);
+  --primary-glow: rgba(243, 243, 239, 0.08);
+  --primary-border: rgba(243, 243, 239, 0.20);
+  --primary-ring: rgba(155, 155, 148, 0.22);
   --primary-container: #262623;
   --primary-container-fg: #f3f3ef;
 
@@ -91,6 +104,7 @@ html[data-mode="dark"] {
   --warning-bg: rgba(234, 179, 8, 0.14);
 
   --shadow-card: none;
+  --shadow-card-hover: none;
   --shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.55);
   --shadow-fab: 0 8px 24px rgba(0, 0, 0, 0.6);
 }
@@ -109,6 +123,48 @@ html[data-mode="dark"] {
   }
 }
 
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalSheetMobileIn {
+  from {
+    opacity: 0.7;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalSheetDesktopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toastPopIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 @layer components {
   .tabular-nums {
     font-variant-numeric: tabular-nums;
@@ -122,6 +178,28 @@ html[data-mode="dark"] {
     box-shadow: var(--shadow-card);
   }
 
+  .card-interactive {
+    background-color: var(--surface);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: var(--shadow-card);
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+  .card-interactive:hover {
+    border-color: var(--border-strong);
+  }
+
+  .hero-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: var(--shadow-card);
+  }
+
+  .glass-bar {
+    background-color: var(--surface);
+  }
+
   .card-muted {
     background-color: var(--surface-container);
     border-radius: 10px;
@@ -131,7 +209,7 @@ html[data-mode="dark"] {
     border-top: 1px solid var(--border-color);
   }
 
-  /* Primary Action Button (Obsidian on light / Crisp Ivory on dark) */
+  /* Primary Action Button */
   .btn-primary {
     display: inline-flex;
     align-items: center;
@@ -146,13 +224,10 @@ html[data-mode="dark"] {
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
-    transition: opacity 120ms ease, transform 80ms ease;
+    transition: background-color 120ms ease, opacity 120ms ease;
   }
   .btn-primary:hover:not(:disabled) {
-    opacity: 0.88;
-  }
-  .btn-primary:active:not(:disabled) {
-    transform: translateY(0.5px);
+    background-color: var(--primary-hover);
   }
   .btn-primary:disabled {
     opacity: 0.4;
@@ -206,28 +281,34 @@ html[data-mode="dark"] {
     color: var(--text-primary);
   }
 
-  /* Clean Tailored Inputs & Selects */
+  /* Clean Tailored Inputs & Selects (16px on mobile prevents iOS Safari auto-zoom) */
   .input-field {
     width: 100%;
-    height: 2.5rem;
+    height: 2.6rem;
     padding: 0 0.75rem;
     border-radius: 8px;
     border: 1px solid var(--border-color);
     background-color: var(--surface);
     color: var(--text-primary);
-    font-size: 0.875rem;
+    font-size: 1rem;
     transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+  @media (min-width: 640px) {
+    .input-field {
+      height: 2.5rem;
+      font-size: 0.875rem;
+    }
   }
   .input-field::placeholder {
     color: var(--text-muted);
   }
-  .input-field:hover {
+  .input-field:hover:not(:disabled) {
     border-color: var(--border-strong);
   }
   .input-field:focus {
     outline: none;
-    border-color: var(--text-primary);
-    box-shadow: 0 0 0 3px rgba(140, 140, 134, 0.14);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-ring);
   }
 
   select.input-field {
@@ -244,6 +325,23 @@ html[data-mode="dark"] {
     font-weight: 500;
     color: var(--text-secondary);
     margin-bottom: 0.375rem;
+  }
+
+  .animate-backdrop-in {
+    animation: modalBackdropIn 140ms ease-out both;
+  }
+
+  .animate-sheet-in {
+    animation: modalSheetMobileIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @media (min-width: 640px) {
+    .animate-sheet-in {
+      animation: modalSheetDesktopIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+  }
+
+  .animate-toast-in {
+    animation: toastPopIn 160ms ease-out both;
   }
 }
 
